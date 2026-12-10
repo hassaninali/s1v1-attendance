@@ -1,45 +1,56 @@
-:root {
-  color-scheme: light;
-  font-family: "Segoe UI", Tahoma, Arial, sans-serif;
-  background: #f1f5f9;
-  color: #1e293b;
-}
-
-* {
-  box-sizing: border-box;
-}
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
 
 body {
-  min-height: 100vh;
-  margin: 0;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background: linear-gradient(135deg, #eef2ff, #f8fafc);
+  font-family: 'Cairo', sans-serif;
+  background: #f1f5f9;
 }
 
-#app {
-  width: min(100%, 560px);
-  padding: 32px;
-  border: 1px solid #e2e8f0;
-  border-radius: 18px;
-  background: #ffffff;
-  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.08);
-  text-align: center;
-  font-size: 1.2rem;
+.nav-btn {
+  padding: 8px 20px;
+  border-radius: 10px;
   font-weight: 700;
+  color: rgba(255, 255, 255, .85);
+  background: rgba(255, 255, 255, .14);
+  transition: all .2s;
+  cursor: pointer;
 }
 
-#app.success {
-  color: #047857;
-  border-color: #a7f3d0;
-  background: #ecfdf5;
+.nav-btn:hover {
+  background: rgba(255, 255, 255, .28);
+  color: #fff;
 }
 
-#app.error {
-  color: #b91c1c;
-  border-color: #fecaca;
-  background: #fef2f2;
-  font-size: 1rem;
-  line-height: 1.8;
+.nav-btn.nav-active {
+  background: #fff;
+  color: #4f46e5;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, .15);
+}
+
+/* شاشة التحميل */
+#loading-screen {
+  position: fixed;
+  inset: 0;
+  background: #f1f5f9;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.spinner {
+  width: 50px;
+  height: 50px;
+  border: 5px solid #e2e8f0;
+  border-top-color: #4f46e5;
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  100% {
+    transform: rotate(360deg);
+  }
 }
