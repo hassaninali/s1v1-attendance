@@ -146,8 +146,7 @@
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
 import { 
-  initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
-  collection, doc, setDoc, deleteDoc, getDocs 
+  initializeFirestore, collection, doc, setDoc, deleteDoc, getDocs
 } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
 
@@ -166,9 +165,8 @@ const firebaseConfig = {
 // تهيئة Firebase
 const app = initializeApp(firebaseConfig);
 
-// تهيئة Firestore مع التخزين المؤقت المحلي (Offline Support)
+// تهيئة Firestore مع فرض long polling
 const db = initializeFirestore(app, {
-  localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
   experimentalForceLongPolling: true
 });
 
@@ -189,15 +187,23 @@ async function loadData() {
   } catch (e) { console.warn('خطأ في تحميل السجلات المحلية', e); }
 
   // 2. تحميل الصفوف من Firestore
+  let querySnapshot;
   try {
-    const querySnapshot = await getDocs(collection(db, "classes"));
+    const timeoutPromise = new Promise((_, reject) =>
+      setTimeout(() => reject(new Error('getDocs timeout')), 10000)
+    );
+    querySnapshot = await Promise.race([
+      getDocs(collection(db, "classes")),
+      timeoutPromise
+    ]);
+
     state.classes = [];
     querySnapshot.forEach((docSnap) => {
       state.classes.push(docSnap.data());
     });
   } catch (e) {
-    console.error("فشل تحميل الصفوف من السحابة", e);
-    alert("تعذر تحميل قوائم الأسماء من السحابة. تأكد من اتصالك بالإنترنت (مطلوب لأول مرة فقط).");
+    console.error("فشل تحميل الصفوف من السحابة أو انتهت المهلة", e);
+    alert("تعذر تحميل قوائم الأسماء. يرجى التأكد من اتصالك بالإنترنت وإعادة تحديث الصفحة.");
   }
 }
 
