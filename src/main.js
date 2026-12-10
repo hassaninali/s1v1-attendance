@@ -8,7 +8,10 @@ import { auth, db } from "./firebase.js";
    ============================================================ */
 function showStartupError(error) {
   const loading = document.getElementById('loading-screen');
+  const appContent = document.getElementById('app-content');
   loading.classList.remove('hidden');
+  loading.style.display = 'flex';
+  appContent.style.display = 'none';
   loading.innerHTML = '';
 
   const box = document.createElement('div');
@@ -568,8 +571,28 @@ async function startApp() {
     document.getElementById('attDate').value = todayISO();
     await loadData(); // تحميل السجلات المحلية وبيانات Firestore
 
-    document.getElementById('loading-screen').classList.add('hidden');
-    document.getElementById('app-content').classList.remove('hidden');
+    const loading = document.getElementById('loading-screen');
+    const appContent = document.getElementById('app-content');
+
+    console.log('[diag] before hide', {
+      loadingClass: loading.className,
+      loadingDisplay: getComputedStyle(loading).display,
+      appClass: appContent.className,
+      appDisplay: getComputedStyle(appContent).display
+    });
+
+    loading.classList.add('hidden');
+    loading.style.display = 'none';
+    appContent.classList.remove('hidden');
+    appContent.style.display = 'block';
+
+    console.log('[diag] after hide', {
+      loadingClass: loading.className,
+      loadingDisplay: getComputedStyle(loading).display,
+      appClass: appContent.className,
+      appDisplay: getComputedStyle(appContent).display
+    });
+
     showView('classes');
   } catch (e) {
     showStartupError(e);
