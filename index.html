@@ -168,7 +168,8 @@ const app = initializeApp(firebaseConfig);
 
 // تهيئة Firestore مع التخزين المؤقت المحلي (Offline Support)
 const db = initializeFirestore(app, {
-  localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+  localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+  experimentalForceLongPolling: true
 });
 
 const auth = getAuth(app);
