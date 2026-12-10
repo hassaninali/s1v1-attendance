@@ -22,5 +22,8 @@
   "homepage": "https://github.com/hassaninali/s1v1-attendance#readme",
   "devDependencies": {
     "vite": "^8.4.2"
+  },
+  "dependencies": {
+    "firebase": "^13.5.0"
   }
 }

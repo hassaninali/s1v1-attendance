@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>نظام إدارة الطلاب والغياب</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%93%3C/text%3E%3C/svg%3E">
 
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -141,14 +142,14 @@
 </div>
 
 <!-- ============================================================ -->
-<!-- Firebase SDK v10 Modular -->
+<!-- Firebase SDK (npm, bundled by Vite) -->
 <!-- ============================================================ -->
 <script type="module">
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+import { initializeApp } from "firebase/app";
 import { 
   initializeFirestore, collection, doc, setDoc, deleteDoc, getDocs
-} from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
-import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+} from "firebase/firestore";
+import { getAuth, signInAnonymously, onAuthStateChanged } from "firebase/auth";
 
 /* ============================================================
    0) إعدادات Firebase
@@ -162,15 +163,43 @@ const firebaseConfig = {
   appId: "1:421337252901:web:07a9dfbe6ea65500a2abcc"
 };
 
+function showStartupError(error) {
+  const loading = document.getElementById('loading-screen');
+  loading.classList.remove('hidden');
+  loading.innerHTML = '';
+
+  const box = document.createElement('div');
+  box.className = 'text-center p-6 bg-red-50 rounded-2xl border border-red-200 max-w-lg';
+
+  const title = document.createElement('p');
+  title.className = 'text-red-600 font-bold text-lg mb-2';
+  title.textContent = 'تعذر تحميل التطبيق';
+
+  const message = document.createElement('p');
+  message.className = 'text-gray-600 text-sm mb-4';
+  message.textContent = error?.message || 'خطأ غير معروف';
+
+  const retry = document.createElement('button');
+  retry.className = 'bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-5 py-2.5 rounded-xl';
+  retry.textContent = 'إعادة المحاولة';
+  retry.onclick = () => location.reload();
+
+  box.append(title, message, retry);
+  loading.appendChild(box);
+}
+
 // تهيئة Firebase
-const app = initializeApp(firebaseConfig);
-
-// تهيئة Firestore مع فرض long polling
-const db = initializeFirestore(app, {
-  experimentalForceLongPolling: true
-});
-
-const auth = getAuth(app);
+let app, db, auth;
+try {
+  app = initializeApp(firebaseConfig);
+  db = initializeFirestore(app, {
+    experimentalForceLongPolling: true
+  });
+  auth = getAuth(app);
+} catch (e) {
+  showStartupError(e);
+  throw e;
+}
 
 /* ============================================================
    1) إدارة البيانات
@@ -188,10 +217,11 @@ async function loadData() {
 
   // 2. تحميل الصفوف من Firestore
   let querySnapshot;
+  let timeoutId;
   try {
-    const timeoutPromise = new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('getDocs timeout')), 10000)
-    );
+    const timeoutPromise = new Promise((_, reject) => {
+      timeoutId = setTimeout(() => reject(new Error('getDocs timeout')), 10000);
+    });
     querySnapshot = await Promise.race([
       getDocs(collection(db, "classes")),
       timeoutPromise
@@ -203,7 +233,9 @@ async function loadData() {
     });
   } catch (e) {
     console.error("فشل تحميل الصفوف من السحابة أو انتهت المهلة", e);
-    alert("تعذر تحميل قوائم الأسماء. يرجى التأكد من اتصالك بالإنترنت وإعادة تحديث الصفحة.");
+    throw e;
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 
@@ -696,13 +728,18 @@ async function exportLogsPDF(logs) {
    7) التشغيل و Firebase Auth
    ============================================================ */
 async function startApp() {
-  document.getElementById('attDate').value = todayISO();
-  await loadData(); // تحميل السجلات المحلية وبيانات Firestore
-  
-  document.getElementById('loading-screen').classList.add('hidden');
-  document.getElementById('app-content').classList.remove('hidden');
-  
-  showView('classes');
+  try {
+    document.getElementById('attDate').value = todayISO();
+    await loadData(); // تحميل السجلات المحلية وبيانات Firestore
+
+    document.getElementById('loading-screen').classList.add('hidden');
+    document.getElementById('app-content').classList.remove('hidden');
+    showView('classes');
+  } catch (e) {
+    showStartupError(e);
+  } finally {
+    document.querySelector('#loading-screen .spinner')?.remove();
+  }
 }
 
 // مراقبة حالة المصادقة
@@ -715,12 +752,7 @@ onAuthStateChanged(auth, (user) => {
     // لا يوجد مستخدم، نقوم بتسجيل الدخول المجهول
     signInAnonymously(auth).catch((error) => {
       console.error("فشل تسجيل الدخول المجهول:", error.code, error.message);
-      document.getElementById('loading-screen').innerHTML = `
-        <div class="text-center p-6 bg-red-50 rounded-2xl border border-red-200">
-          <p class="text-red-600 font-bold text-lg mb-2">تعذر الاتصال بالخادم</p>
-          <p class="text-gray-600 text-sm">يرجى التأكد من اتصالك بالإنترنت لتسجيل الدخول لأول مرة.</p>
-        </div>
-      `;
+      showStartupError(new Error('تعذر الاتصال بالخادم. يرجى التأكد من اتصالك بالإنترنت لتسجيل الدخول لأول مرة.'));
     });
   }
 });
