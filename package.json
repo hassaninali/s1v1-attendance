@@ -1,0 +1,26 @@
+{
+  "name": "s1v1",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hassaninali/s1v1-attendance.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/hassaninali/s1v1-attendance/issues"
+  },
+  "homepage": "https://github.com/hassaninali/s1v1-attendance#readme",
+  "devDependencies": {
+    "vite": "^8.4.2"
+  }
+}
