@@ -200,21 +200,27 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  text-align: center;
+  line-height: 1;
+  font-size: 8pt;
+  font-weight: 800;
+  color: #111827;
   border-left: 1.2px solid var(--reg-border-dark);
   background: #bfdbfe;
-  font-weight: 900;
-  font-size: 8.5pt;
 }
 
 .reg-block-header .reg-info {
   flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5mm;
-  padding: 0 0.8mm;
+  display: block;
+  align-self: center;
+  direction: rtl;
+  text-align: center;
   white-space: nowrap;
-  letter-spacing: -0.1px;
+  font-family: 'Cairo', sans-serif;
+  font-size: 6.6pt;
+  line-height: 1;
+  padding: 0 0.5mm;
+  overflow: visible;
 }
 
 .reg-fill-field {
@@ -250,6 +256,14 @@
 .reg-s-row .reg-num-col {
   width: 6mm;
   flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  line-height: 1;
+  font-size: 8pt;
+  font-weight: 800;
+  color: #111827;
   border-left: 1.2px solid var(--reg-border-dark);
   background: var(--reg-num-col-bg);
 }
