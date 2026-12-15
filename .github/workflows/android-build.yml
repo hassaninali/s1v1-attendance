@@ -43,9 +43,9 @@ jobs:
           fi
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           cache-dependency-path: mobile-app/package-lock.json
 
@@ -67,8 +67,10 @@ jobs:
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 --decode > android/app/release.keystore
-          test -s android/app/release.keystore
+          echo "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > android/release.keystore
+          cp android/release.keystore android/app/release.keystore
+          test -s android/release.keystore
+          ls -lh android/release.keystore
 
       - name: Sync Capacitor Android
         run: npx cap sync android
