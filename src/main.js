@@ -444,11 +444,15 @@ function buildRegisterBlockHTML(block, index) {
   const className = escapeHtml(block?.className || '');
   const section = escapeHtml(block?.section || '');
   const names = Array.isArray(block?.names) ? block.names : [];
-  const rows = Array.from({ length: 11 }).map((_, i) => `
+  const rows = Array.from({ length: 11 }).map((_, i) => {
+    const name = names[i] || '';
+    const number = name ? toArabicIndicDigits(i + 1) : '';
+    return `
       <div class="reg-s-row">
-        <div class="reg-num-col"></div>
-        <div class="reg-name-cell">${escapeHtml(names[i] || '')}</div>
-      </div>`).join('');
+        <div class="reg-num-col">${number}</div>
+        <div class="reg-name-cell">${escapeHtml(name)}</div>
+      </div>`;
+  }).join('');
 
   return `
     <div class="reg-block" data-block-index="${index}">
