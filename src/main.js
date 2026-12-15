@@ -1,4 +1,5 @@
 import "./style.css";
+import "./register.css";
 import { signInAnonymously } from "firebase/auth";
 import { collection, doc, setDoc, deleteDoc, getDocs } from "firebase/firestore";
 import { auth, db } from "./firebase.js";
@@ -179,6 +180,325 @@ function setupNativeBackButton() {
 
     App.exitApp?.();
   });
+}
+
+/* ============================================================
+   1b) الإعدادات + سجل الغيابات الدوار
+   ============================================================ */
+const LOGO_STORAGE_KEY = 'school_logo_dataurl';
+const ACADEMIC_YEAR_KEY = 'school_academic_year';
+const DEFAULT_ACADEMIC_YEAR = '٢٠٢٦-٢٠٢٧';
+const ARABIC_WEEKDAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+const ARABIC_INDIC_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+
+const DEFAULT_EMBLEM_SVG = `
+  <svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">
+    <defs>
+      <path id="regTextCircleTop" d="M 30,100 A 70,70 0 1,1 170,100" />
+      <path id="regTextCircleBottom" d="M 170,100 A 70,70 0 1,1 30,100" />
+      <linearGradient id="regGoldGrad" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#fde047"/>
+        <stop offset="50%" stop-color="#eab308"/>
+        <stop offset="100%" stop-color="#a16207"/>
+      </linearGradient>
+      <linearGradient id="regBlueGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#38bdf8"/>
+        <stop offset="100%" stop-color="#0369a1"/>
+      </linearGradient>
+      <linearGradient id="regGreenGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#4ade80"/>
+        <stop offset="100%" stop-color="#15803d"/>
+      </linearGradient>
+    </defs>
+    <circle cx="100" cy="100" r="96" fill="url(#regGoldGrad)" stroke="#78350f" stroke-width="2"/>
+    <circle cx="100" cy="100" r="88" fill="url(#regBlueGrad)" stroke="#fff" stroke-width="2"/>
+    <circle cx="100" cy="100" r="82" fill="#f8fafc" stroke="#1e3a8a" stroke-width="1.5"/>
+    <circle cx="100" cy="100" r="76" fill="url(#regGreenGrad)" stroke="url(#regGoldGrad)" stroke-width="4"/>
+    <text font-family="Cairo, sans-serif" font-size="11.5" font-weight="800" fill="#ffffff" letter-spacing="0.5">
+      <textPath href="#regTextCircleTop" startOffset="50%" text-anchor="middle">وزارة التربية - سجل الغيابات الدوار</textPath>
+    </text>
+    <text font-family="Cairo, sans-serif" font-size="10.5" font-weight="700" fill="#fef08a" letter-spacing="0.4">
+      <textPath href="#regTextCircleBottom" startOffset="50%" text-anchor="middle">العام الدراسي ٢٠٢٦ - ٢٠٢٧</textPath>
+    </text>
+    <circle cx="100" cy="100" r="52" fill="#ffffff" stroke="#eab308" stroke-width="3"/>
+    <circle cx="100" cy="100" r="45" fill="#eff6ff" stroke="#15803d" stroke-width="2" stroke-dasharray="4 2"/>
+    <path d="M 72,108 Q 85,98 100,106 Q 115,98 128,108 L 128,122 Q 115,112 100,120 Q 85,112 72,122 Z"
+          fill="#fef3c7" stroke="#92400e" stroke-width="2" stroke-linejoin="round"/>
+    <line x1="100" y1="106" x2="100" y2="120" stroke="#92400e" stroke-width="2"/>
+    <circle cx="100" cy="78" r="12" fill="url(#regGoldGrad)" stroke="#92400e" stroke-width="1.5"/>
+    <g stroke="#eab308" stroke-width="2.2" stroke-linecap="round">
+      <line x1="100" y1="60" x2="100" y2="65"/>
+      <line x1="86" y1="66" x2="90" y2="70"/>
+      <line x1="114" y1="66" x2="110" y2="70"/>
+      <line x1="78" y1="78" x2="83" y2="78"/>
+      <line x1="122" y1="78" x2="117" y2="78"/>
+    </g>
+    <path d="M100 72 L102.2 76.8 L107.5 77.4 L103.5 81.1 L104.6 86.2 L100 83.6 L95.4 86.2 L96.5 81.1 L92.5 77.4 L97.8 76.8 Z"
+          fill="#b91c1c"/>
+    <g fill="none" stroke="#15803d" stroke-width="2" stroke-linecap="round">
+      <path d="M 58,118 Q 54,100 66,84"/>
+      <path d="M 142,118 Q 146,100 134,84"/>
+    </g>
+    <g fill="#16a34a">
+      <ellipse cx="60" cy="108" rx="4" ry="1.8" transform="rotate(-30 60 108)"/>
+      <ellipse cx="59" cy="98" rx="4" ry="1.8" transform="rotate(-45 59 98)"/>
+      <ellipse cx="62" cy="88" rx="4" ry="1.8" transform="rotate(-60 62 88)"/>
+      <ellipse cx="140" cy="108" rx="4" ry="1.8" transform="rotate(30 140 108)"/>
+      <ellipse cx="141" cy="98" rx="4" ry="1.8" transform="rotate(45 141 98)"/>
+      <ellipse cx="138" cy="88" rx="4" ry="1.8" transform="rotate(60 138 88)"/>
+    </g>
+  </svg>`;
+
+function toArabicIndicDigits(value) {
+  return String(value ?? '').replace(/\d/g, d => ARABIC_INDIC_DIGITS[Number(d)]);
+}
+
+function getAcademicYear() {
+  try {
+    const value = localStorage.getItem(ACADEMIC_YEAR_KEY);
+    const trimmed = String(value ?? '').trim();
+    return trimmed || DEFAULT_ACADEMIC_YEAR;
+  } catch {
+    return DEFAULT_ACADEMIC_YEAR;
+  }
+}
+
+function setAcademicYear(value) {
+  const trimmed = String(value ?? '').trim();
+  try {
+    if (trimmed) localStorage.setItem(ACADEMIC_YEAR_KEY, trimmed);
+    else localStorage.removeItem(ACADEMIC_YEAR_KEY);
+  } catch (e) {
+    console.warn('تعذر حفظ العام الدراسي', e);
+  }
+}
+
+function getSchoolLogo() {
+  try {
+    const value = localStorage.getItem(LOGO_STORAGE_KEY);
+    return value && value.startsWith('data:image/') ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function setSchoolLogo(dataUrl) {
+  try {
+    localStorage.setItem(LOGO_STORAGE_KEY, dataUrl);
+  } catch (e) {
+    console.warn('تعذر حفظ الشعار', e);
+    alert('تعذر حفظ الشعار');
+  }
+}
+
+function removeSchoolLogo() {
+  try {
+    localStorage.removeItem(LOGO_STORAGE_KEY);
+  } catch (e) {
+    console.warn('تعذر حذف الشعار', e);
+  }
+}
+
+function updateLogoPreview() {
+  const img = document.getElementById('logoPreviewImg');
+  const empty = document.getElementById('logoPreviewEmpty');
+  const removeBtn = document.getElementById('removeLogoBtn');
+  if (!img || !empty) return;
+
+  const logo = getSchoolLogo();
+  if (logo) {
+    img.src = logo;
+    img.classList.remove('hidden');
+    empty.classList.add('hidden');
+    removeBtn?.classList.remove('hidden');
+  } else {
+    img.removeAttribute('src');
+    img.classList.add('hidden');
+    empty.classList.remove('hidden');
+    removeBtn?.classList.add('hidden');
+  }
+}
+
+function openSettingsModal() {
+  const modal = document.getElementById('settingsModal');
+  const yearInput = document.getElementById('academicYearInput');
+  if (!modal) return;
+  if (yearInput) yearInput.value = getAcademicYear();
+  updateLogoPreview();
+  modal.classList.remove('hidden');
+}
+
+function closeSettingsModal() {
+  document.getElementById('settingsModal')?.classList.add('hidden');
+}
+
+function setupSettingsUI() {
+  const btn = document.getElementById('settingsBtn');
+  const modal = document.getElementById('settingsModal');
+  const overlay = document.getElementById('settingsOverlay');
+  const closeBtn = document.getElementById('closeSettingsBtn');
+  const yearInput = document.getElementById('academicYearInput');
+  const logoInput = document.getElementById('logoInput');
+  const removeLogoBtn = document.getElementById('removeLogoBtn');
+
+  btn?.addEventListener('click', openSettingsModal);
+  overlay?.addEventListener('click', closeSettingsModal);
+  closeBtn?.addEventListener('click', closeSettingsModal);
+
+  yearInput?.addEventListener('input', (e) => setAcademicYear(e.target.value));
+  yearInput?.addEventListener('blur', (e) => {
+    setAcademicYear(e.target.value);
+    e.target.value = getAcademicYear();
+  });
+
+  logoInput?.addEventListener('change', (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      alert('الرجاء اختيار صورة صالحة');
+      return;
+    }
+    if (file.size > 1000000) {
+      alert('حجم الصورة كبير جداً (الحد الأقصى 1MB)');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || '');
+      if (!dataUrl.startsWith('data:image/')) {
+        alert('الرجاء اختيار صورة صالحة');
+        return;
+      }
+      setSchoolLogo(dataUrl);
+      updateLogoPreview();
+    };
+    reader.onerror = () => alert('الرجاء اختيار صورة صالحة');
+    reader.readAsDataURL(file);
+  });
+
+  removeLogoBtn?.addEventListener('click', () => {
+    removeSchoolLogo();
+    updateLogoPreview();
+  });
+}
+
+function parseDateParts(dateStr) {
+  const m = String(dateStr || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  return { year: Number(m[1]), month: Number(m[2]), day: Number(m[3]) };
+}
+
+function formatArabicDate(dateStr) {
+  const parts = parseDateParts(dateStr);
+  if (!parts) return { dayName: '', day: '', month: '', year: '' };
+  const localDate = new Date(parts.year, parts.month - 1, parts.day);
+  const dayName = ARABIC_WEEKDAYS[localDate.getDay()] || '';
+  return {
+    dayName,
+    day: toArabicIndicDigits(String(parts.day).padStart(2, '0')),
+    month: toArabicIndicDigits(String(parts.month).padStart(2, '0')),
+    year: toArabicIndicDigits(String(parts.year))
+  };
+}
+
+function parseClassSection(name) {
+  const raw = String(name ?? '').trim();
+  const sep = raw.includes(' - ') ? ' - ' : (raw.includes(' / ') ? ' / ' : null);
+  if (!sep) return { className: raw, section: '' };
+  const idx = raw.indexOf(sep);
+  return {
+    className: raw.slice(0, idx).trim(),
+    section: raw.slice(idx + sep.length).trim()
+  };
+}
+
+function chunkArray(items, size) {
+  const out = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out.length ? out : [[]];
+}
+
+function allocateBlocks(dateLogs) {
+  const sorted = [...dateLogs].sort((a, b) => {
+    const ca = a?.createdAt || '';
+    const cb = b?.createdAt || '';
+    if (ca !== cb) return ca.localeCompare(cb);
+    return String(a?.id || '').localeCompare(String(b?.id || ''));
+  });
+
+  const blocks = [];
+  sorted.forEach((log) => {
+    const names = Array.isArray(log?.absentees) ? log.absentees : [];
+    if (!names.length) return;
+    const { className, section } = parseClassSection(log?.className || '');
+    chunkArray(names, 11).forEach((chunk) => {
+      blocks.push({ className, section, names: chunk });
+    });
+  });
+  return blocks;
+}
+
+function buildRegisterBlockHTML(block, index) {
+  const className = escapeHtml(block?.className || '');
+  const section = escapeHtml(block?.section || '');
+  const names = Array.isArray(block?.names) ? block.names : [];
+  const rows = Array.from({ length: 11 }).map((_, i) => `
+      <div class="reg-s-row">
+        <div class="reg-num-col"></div>
+        <div class="reg-name-cell">${escapeHtml(names[i] || '')}</div>
+      </div>`).join('');
+
+  return `
+    <div class="reg-block" data-block-index="${index}">
+      <div class="reg-block-header">
+        <div class="reg-num-col">ت</div>
+        <div class="reg-info">
+          الصف ( <span class="reg-fill-field">${className}</span> )
+          الشعبة ( <span class="reg-fill-field reg-fill-section">${section}</span> )
+        </div>
+      </div>
+      <div class="reg-block-rows">${rows}
+      </div>
+      <div class="reg-block-footer">
+        <span>اسم المعلم وتوقيعه /</span>
+        <span class="reg-dots-line"></span>
+      </div>
+    </div>`;
+}
+
+function buildRegisterPageHTML({ dateStr, blocks }) {
+  const date = formatArabicDate(dateStr);
+  const logo = getSchoolLogo();
+  const emblem = logo
+    ? `<img src="${logo}" alt="شعار المدرسة">`
+    : DEFAULT_EMBLEM_SVG;
+  const academicYear = escapeHtml(getAcademicYear());
+  const pageBlocks = Array.from({ length: 12 }).map((_, i) => buildRegisterBlockHTML(blocks[i] || null, i)).join('');
+
+  return `
+  <div class="reg-top-bar"></div>
+  <div class="reg-header">
+    <div class="reg-emblem">${emblem}</div>
+
+    <div class="reg-ribbon">
+      <h1>سجل الغيابات الدوار</h1>
+      <h2>للعام الدراسي ${academicYear}</h2>
+    </div>
+
+    <div class="reg-date-fields">
+      <div>اليوم / <span class="reg-dots">${escapeHtml(date.dayName)}</span></div>
+      <div>
+        التاريخ /
+        <span class="reg-dots-sm">${escapeHtml(date.day)}</span> /
+        <span class="reg-dots-sm">${escapeHtml(date.month)}</span> /
+        <span class="reg-dots-sm">${escapeHtml(date.year)}</span>
+      </div>
+    </div>
+  </div>
+  <div class="reg-grid">${pageBlocks}
+  </div>`;
 }
 
 /* ============================================================
@@ -415,7 +735,7 @@ document.addEventListener('click', async e => {
 
   if (action === 'export-log') {
     const log = state.logs.find(l => l.id === btn.dataset.id);
-    if (log) exportLogsPDF([log]);
+    if (log) exportLogsPDF(state.logs.filter(l => l.date === log.date));
   }
 
   if (action === 'export-all') {
@@ -554,75 +874,68 @@ function renderLogEntry(log) {
 document.getElementById('exportAllBtn').addEventListener('click', () => exportLogsPDF(state.logs));
 
 /* ============================================================
-   6) تصدير PDF
+   6) تصدير PDF (سجل الغيابات الدوار)
    ============================================================ */
-function buildPDFHtml(logs) {
-  const total = logs.reduce((s, l) => s + l.absentees.length, 0);
-
-  return `
-  <div style="text-align:center;border-bottom:3px solid #4f46e5;padding-bottom:14px;margin-bottom:22px;">
-    <h1 style="font-size:26px;font-weight:800;margin:0;color:#1e1b4b;">سجل غياب الطلاب</h1>
-    <p style="color:#666;margin:8px 0 0;font-size:13px;">تاريخ التصدير: ${new Date().toLocaleString('ar-EG')}</p>
-  </div>
-
-  ${logs.map(log => `
-    <div style="border:1px solid #ddd;border-radius:12px;padding:16px;margin-bottom:16px;">
-      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #eee;padding-bottom:10px;margin-bottom:12px;">
-        <strong style="font-size:18px;color:#1e1b4b;">${escapeHtml(log.className)}</strong>
-        <span style="color:#555;font-size:14px;">التاريخ: ${escapeHtml(log.date)}</span>
-      </div>
-      <div style="color:#b91c1c;font-weight:800;margin-bottom:10px;font-size:14px;">
-        عدد الغائبين: ${log.absentees.length}
-      </div>
-      <ol style="margin:0;padding-right:22px;line-height:2;font-size:15px;">
-        ${log.absentees.map(n => `<li>${escapeHtml(n)}</li>`).join('')}
-      </ol>
-    </div>`).join('')}
-
-  <div style="text-align:center;color:#555;margin-top:22px;font-size:13px;border-top:1px solid #eee;padding-top:12px;">
-    إجمالي السجلات: ${logs.length} &nbsp;|&nbsp; إجمالي الغيابات: ${total}
-  </div>`;
-}
-
 async function exportLogsPDF(logs) {
   if (!logs || !logs.length) return alert('لا يوجد سجل للتصدير');
 
-  const wrapper = document.createElement('div');
-  wrapper.style.cssText =
-    'position:fixed;left:-10000px;top:0;width:794px;background:#fff;padding:34px;' +
-    'direction:rtl;font-family:Cairo,sans-serif;color:#111;';
-  wrapper.innerHTML = buildPDFHtml(logs);
-  document.body.appendChild(wrapper);
+  const groups = new Map();
+  logs.forEach((log) => {
+    const date = String(log?.date || '').trim();
+    if (!date) return;
+    if (!groups.has(date)) groups.set(date, []);
+    groups.get(date).push(log);
+  });
+
+  const dates = [...groups.keys()].sort();
+  if (!dates.length) return alert('لا يوجد سجل للتصدير');
 
   try {
-    const canvas = await html2canvas(wrapper, { scale: 2, backgroundColor: '#ffffff', useCORS: true });
-    const imgData = canvas.toDataURL('image/png');
+    if (document.fonts?.ready) await document.fonts.ready;
 
     const { jsPDF } = window.jspdf;
     const pdf = new jsPDF('p', 'mm', 'a4');
-
     const pageW = pdf.internal.pageSize.getWidth();
     const pageH = pdf.internal.pageSize.getHeight();
 
-    const imgW = pageW;
-    const imgH = canvas.height * imgW / canvas.width;
+    let pageIndex = 0;
 
-    let heightLeft = imgH;
-    let position = 0;
+    for (const date of dates) {
+      const blocks = allocateBlocks(groups.get(date));
+      if (!blocks.length) continue;
 
-    pdf.addImage(imgData, 'PNG', 0, position, imgW, imgH);
-    heightLeft -= pageH;
+      for (let i = 0; i < blocks.length; i += 12) {
+        const pageBlocks = blocks.slice(i, i + 12);
+        const wrapper = document.createElement('div');
+        wrapper.className = 'reg-page';
+        wrapper.style.cssText = 'position:fixed;left:-10000px;top:0;margin:0;box-shadow:none;z-index:-1;';
+        wrapper.innerHTML = buildRegisterPageHTML({ dateStr: date, blocks: pageBlocks });
+        document.body.appendChild(wrapper);
 
-    while (heightLeft > 0) {
-      position = heightLeft - imgH;
-      pdf.addPage();
-      pdf.addImage(imgData, 'PNG', 0, position, imgW, imgH);
-      heightLeft -= pageH;
+        try {
+          const canvas = await html2canvas(wrapper, {
+            scale: 2,
+            backgroundColor: '#ffffff',
+            useCORS: true
+          });
+          const imgData = canvas.toDataURL('image/png');
+          const imgW = pageW;
+          const imgH = canvas.height * imgW / canvas.width;
+
+          if (pageIndex > 0) pdf.addPage();
+          pdf.addImage(imgData, 'PNG', 0, 0, imgW, imgH);
+          pageIndex += 1;
+        } finally {
+          wrapper.remove();
+        }
+      }
     }
 
-    const fileName = logs.length === 1
-      ? `غياب-${logs[0].className}-${logs[0].date}.pdf`
-      : `سجل-الغياب-${todayISO()}.pdf`;
+    if (pageIndex === 0) return alert('لا يوجد سجل للتصدير');
+
+    const fileName = dates.length === 1
+      ? `سجل-الغيابات-الدوار-${dates[0]}.pdf`
+      : `سجل-الغيابات-الدوار-${todayISO()}.pdf`;
 
     if (isNativeApp()) {
       const saved = await savePdfNatively(pdf, fileName);
@@ -635,8 +948,6 @@ async function exportLogsPDF(logs) {
   } catch (err) {
     console.error(err);
     alert('حدث خطأ أثناء إنشاء ملف PDF');
-  } finally {
-    document.body.removeChild(wrapper);
   }
 }
 
@@ -673,6 +984,7 @@ async function startApp() {
       appDisplay: getComputedStyle(appContent).display
     });
 
+    setupSettingsUI();
     showView('classes');
     setupNativeBackButton();
   } catch (e) {

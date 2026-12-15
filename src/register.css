@@ -1,0 +1,292 @@
+/* Rotating attendance register (A4 portrait) - scoped reg-* styles */
+.reg-page {
+  --reg-margin-top: 7mm;
+  --reg-margin-right: 18mm;
+  --reg-margin-bottom: 7mm;
+  --reg-margin-left: 10mm;
+  --reg-ink: #111827;
+  --reg-border-dark: #1e293b;
+  --reg-header-bg: #cbd5e1;
+  --reg-num-col-bg: #e2e8f0;
+  --reg-row-alt: #eff6ff;
+  --reg-lime: #a3e635;
+  --reg-sky1: #e0f7ff;
+  --reg-sky2: #bae6fd;
+  --reg-ribbon1: #0ea5e9;
+  --reg-ribbon2: #0284c7;
+
+  width: 210mm;
+  height: 297mm;
+  background: #ffffff;
+  margin: 0;
+  padding: var(--reg-margin-top) var(--reg-margin-right) var(--reg-margin-bottom) var(--reg-margin-left);
+  position: relative;
+  overflow: hidden;
+  box-shadow: none;
+  display: flex;
+  flex-direction: column;
+  font-family: 'Cairo', sans-serif;
+  color: var(--reg-ink);
+}
+
+.reg-page,
+.reg-page * {
+  box-sizing: border-box;
+  -webkit-print-color-adjust: exact !important;
+  print-color-adjust: exact !important;
+}
+
+.reg-top-bar {
+  height: 1.8mm;
+  background: var(--reg-lime);
+  width: 100%;
+  margin-bottom: 1.2mm;
+  border-radius: 1px;
+}
+
+.reg-header {
+  position: relative;
+  height: 23mm;
+  width: 100%;
+  background: linear-gradient(180deg, #f0fbff 0%, var(--reg-sky2) 55%, var(--reg-sky1) 100%);
+  border-bottom: 1.4mm solid var(--reg-lime);
+  border-top: 1px solid #7dd3fc;
+  border-left: 1px solid #7dd3fc;
+  border-right: 1px solid #7dd3fc;
+  border-radius: 2px 2px 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  margin-bottom: 1.8mm;
+}
+
+.reg-header::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 60% 80% at 15% 110%, rgba(255,255,255,.85) 0%, rgba(255,255,255,0) 60%),
+    radial-gradient(ellipse 50% 70% at 85% 110%, rgba(255,255,255,.7) 0%, rgba(255,255,255,0) 60%),
+    linear-gradient(115deg, rgba(255,255,255,.35) 0%, rgba(255,255,255,0) 40%);
+  pointer-events: none;
+}
+
+.reg-emblem {
+  position: absolute;
+  left: 4mm;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 20mm;
+  height: 20mm;
+  z-index: 2;
+  filter: drop-shadow(0 1px 2px rgba(0,0,0,.25));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.reg-emblem img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 50%;
+}
+
+.reg-emblem svg {
+  width: 100%;
+  height: 100%;
+}
+
+.reg-ribbon {
+  position: relative;
+  z-index: 3;
+  background: linear-gradient(180deg, var(--reg-ribbon1) 0%, var(--reg-ribbon2) 100%);
+  color: #fff;
+  padding: 1.8mm 8mm;
+  border-radius: 14px;
+  border: 1px solid #fff;
+  box-shadow: 0 2px 0 #0369a1, 0 3px 8px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.45);
+  text-align: center;
+  line-height: 1.3;
+}
+
+.reg-ribbon h1 {
+  margin: 0;
+  font-size: 16.5pt;
+  font-weight: 900;
+  letter-spacing: 0.2px;
+  text-shadow: 0 1px 2px rgba(0,0,0,.35);
+}
+
+.reg-ribbon h2 {
+  margin: 1px 0 0 0;
+  font-size: 13pt;
+  font-weight: 800;
+  text-shadow: 0 1px 2px rgba(0,0,0,.35);
+}
+
+.reg-date-fields {
+  position: absolute;
+  right: 4mm;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 3;
+  color: #000;
+  font-weight: 800;
+  font-size: 10.5pt;
+  line-height: 1.9;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.reg-date-fields .reg-dots {
+  display: inline-block;
+  border-bottom: 1.3px dotted #1e293b;
+  min-width: 26mm;
+  margin-right: 1.5mm;
+  vertical-align: middle;
+  height: 1em;
+  text-align: center;
+  line-height: 1.1;
+  padding: 0 1mm;
+}
+
+.reg-date-fields .reg-dots-sm {
+  display: inline-block;
+  border-bottom: 1.3px dotted #1e293b;
+  min-width: 9mm;
+  margin: 0 0.8mm;
+  vertical-align: middle;
+  height: 1em;
+  text-align: center;
+  line-height: 1.1;
+  padding: 0 0.5mm;
+}
+
+.reg-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  gap: 2mm;
+  width: 100%;
+  min-height: 0;
+}
+
+.reg-block {
+  display: flex;
+  flex-direction: column;
+  border: 1.4px solid var(--reg-border-dark);
+  background: #fff;
+  overflow: hidden;
+  border-radius: 1px;
+}
+
+.reg-block-header {
+  display: flex;
+  background: var(--reg-header-bg);
+  border-bottom: 1.2px solid var(--reg-border-dark);
+  font-weight: 800;
+  font-size: 7.2pt;
+  color: #0f172a;
+  height: 7mm;
+  align-items: stretch;
+}
+
+.reg-block-header .reg-num-col {
+  width: 6mm;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-left: 1.2px solid var(--reg-border-dark);
+  background: #bfdbfe;
+  font-weight: 900;
+  font-size: 8.5pt;
+}
+
+.reg-block-header .reg-info {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5mm;
+  padding: 0 0.8mm;
+  white-space: nowrap;
+  letter-spacing: -0.1px;
+}
+
+.reg-fill-field {
+  display: inline-block;
+  min-width: 4mm;
+  text-align: center;
+  font-weight: 800;
+  color: #1d4ed8;
+}
+
+.reg-fill-section {
+  min-width: 3mm;
+}
+
+.reg-block-rows {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.reg-s-row {
+  flex: 1;
+  display: flex;
+  border-bottom: 1px solid #475569;
+  min-height: 0;
+}
+
+.reg-s-row:nth-child(even) { background: var(--reg-row-alt); }
+.reg-s-row:nth-child(odd) { background: #ffffff; }
+.reg-s-row:last-child { border-bottom: 1.2px solid var(--reg-border-dark); }
+
+.reg-s-row .reg-num-col {
+  width: 6mm;
+  flex-shrink: 0;
+  border-left: 1.2px solid var(--reg-border-dark);
+  background: var(--reg-num-col-bg);
+}
+
+.reg-s-row:nth-child(even) .reg-num-col { background: #cbd5e1; }
+
+.reg-s-row .reg-name-cell {
+  flex: 1;
+  background: transparent;
+  font-size: 8pt;
+  font-weight: 700;
+  color: #111827;
+  padding: 0 1.5mm;
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.reg-block-footer {
+  height: 6.5mm;
+  background: var(--reg-header-bg);
+  border-top: 1.2px solid var(--reg-border-dark);
+  display: flex;
+  align-items: center;
+  font-size: 7pt;
+  font-weight: 800;
+  color: #0f172a;
+  padding: 0 1.2mm;
+  gap: 1mm;
+  white-space: nowrap;
+}
+
+.reg-block-footer .reg-dots-line {
+  flex: 1;
+  border-bottom: 1.3px dotted #1e293b;
+  height: 1em;
+  min-width: 4mm;
+}
