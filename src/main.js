@@ -108,6 +108,79 @@ function todayISO() {
   return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
 }
 
+function isNativeApp() {
+  return Boolean(window.Capacitor?.isNativePlatform?.());
+}
+
+async function savePdfNatively(pdf, fileName) {
+  const plugins = window.Capacitor?.Plugins || {};
+  const Filesystem = plugins.Filesystem;
+  const Share = plugins.Share;
+  const FileSharer = plugins.FileSharer;
+
+  if (!Filesystem) throw new Error('Filesystem plugin unavailable');
+
+  const dataUri = pdf.output('datauristring');
+  const base64 = dataUri.split(',')[1];
+  const path = `s1v1/${fileName}`;
+
+  let result;
+  try {
+    result = await Filesystem.writeFile({
+      path,
+      data: base64,
+      directory: 'DOCUMENTS',
+      recursive: true
+    });
+  } catch (_) {
+    result = await Filesystem.writeFile({
+      path: fileName,
+      data: base64,
+      directory: 'CACHE',
+      recursive: true
+    });
+  }
+
+  if (FileSharer?.share) {
+    await FileSharer.share({
+      filename: fileName,
+      contentType: 'application/pdf',
+      base64Data: base64,
+      base64: base64
+    });
+    return { uri: result?.uri, shared: true };
+  }
+
+  if (Share?.share && result?.uri) {
+    await Share.share({
+      title: fileName,
+      url: result.uri,
+      dialogTitle: 'حفظ/مشاركة ملف PDF'
+    });
+    return { uri: result?.uri, shared: true };
+  }
+
+  return { uri: result?.uri, shared: false };
+}
+
+function setupNativeBackButton() {
+  if (!isNativeApp()) return;
+  const App = window.Capacitor?.Plugins?.App;
+  if (!App?.addListener) return;
+
+  App.addListener('backButton', () => {
+    const classesView = document.getElementById('view-classes');
+    const onClasses = classesView && !classesView.classList.contains('hidden');
+
+    if (!onClasses) {
+      showView('classes');
+      return;
+    }
+
+    App.exitApp?.();
+  });
+}
+
 /* ============================================================
    2) التنقل بين الصفحات
    ============================================================ */
@@ -551,7 +624,14 @@ async function exportLogsPDF(logs) {
       ? `غياب-${logs[0].className}-${logs[0].date}.pdf`
       : `سجل-الغياب-${todayISO()}.pdf`;
 
-    pdf.save(fileName);
+    if (isNativeApp()) {
+      const saved = await savePdfNatively(pdf, fileName);
+      if (!saved?.shared) {
+        alert(`تم حفظ الملف:\n${saved?.uri || fileName}`);
+      }
+    } else {
+      pdf.save(fileName);
+    }
   } catch (err) {
     console.error(err);
     alert('حدث خطأ أثناء إنشاء ملف PDF');
@@ -594,6 +674,7 @@ async function startApp() {
     });
 
     showView('classes');
+    setupNativeBackButton();
   } catch (e) {
     showStartupError(e);
   } finally {

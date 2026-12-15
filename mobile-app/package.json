@@ -1,0 +1,20 @@
+{
+  "name": "s1v1-attendance-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Capacitor remote URL wrapper for s1v1-attendance",
+  "scripts": {
+    "cap:sync": "cap sync android",
+    "android:open": "cap open android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/cli": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/share": "^9.0.2",
+    "@capacitor/status-bar": "^9.0.2",
+    "@capgo/capacitor-file-sharer": "^9.0.0"
+  }
+}
