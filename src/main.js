@@ -403,21 +403,53 @@ function formatArabicDate(dateStr) {
   };
 }
 
+const STAGE_KEYWORDS = [
+  'الابتدائي', 'الابتدائيه', 'الابتدائية',
+  'المتوسط', 'المتوسطه', 'المتوسطة',
+  'الاعدادي', 'الاعداديه', 'الاعدادية',
+  'الثانوي', 'الثانويه', 'الثانوية'
+];
+const STAGE_KEYWORDS_NORMALIZED = new Set(STAGE_KEYWORDS.map(normalizeArabicForMatch));
+
+function normalizeArabicForMatch(value) {
+  return String(value ?? '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ى/g, 'ي');
+}
+
 function parseClassSection(name) {
-  const raw = String(name ?? '').trim();
-  const sep = raw.includes(' - ') ? ' - ' : (raw.includes(' / ') ? ' / ' : null);
-  if (!sep) return { className: raw, section: '' };
-  const idx = raw.indexOf(sep);
-  return {
-    className: raw.slice(0, idx).trim(),
-    section: raw.slice(idx + sep.length).trim()
-  };
+  const raw = String(name ?? '').trim().replace(/\s+/gu, ' ');
+  const remaining = raw === 'الصف' ? '' : raw.replace(/^الصف\s+/u, '').trim();
+
+  const dashIdx = remaining.indexOf(' - ');
+  const slashIdx = remaining.indexOf(' / ');
+  const separators = [];
+  if (dashIdx >= 0) separators.push({ idx: dashIdx, sep: ' - ' });
+  if (slashIdx >= 0) separators.push({ idx: slashIdx, sep: ' / ' });
+
+  if (separators.length) {
+    separators.sort((a, b) => a.idx - b.idx);
+    const first = separators[0];
+    return {
+      className: remaining.slice(0, first.idx).trim(),
+      section: remaining.slice(first.idx + first.sep.length).trim()
+    };
+  }
+
+  const tokens = remaining ? remaining.split(' ') : [];
+  if (!tokens.length) return { className: '', section: '' };
+  if (tokens.length === 1) return { className: tokens[0], section: '' };
+
+  const last = tokens[tokens.length - 1];
+  if (STAGE_KEYWORDS_NORMALIZED.has(normalizeArabicForMatch(last))) {
+    return { className: tokens.join(' '), section: '' };
+  }
+  return { className: tokens.slice(0, -1).join(' ').trim(), section: last };
 }
 
 function buildBlockHeaderInfo(className, section) {
-  const rawClass = String(className ?? '').trim();
-  const classDisplay = rawClass === 'الصف' ? '' : rawClass.replace(/^الصف\s+/u, '').trim();
-  const sectionDisplay = String(section ?? '').trim();
+  const classDisplay = String(className ?? '').trim().replace(/\s+/gu, ' ');
+  const sectionDisplay = String(section ?? '').trim().replace(/\s+/gu, ' ');
   return `الصف ( ${classDisplay} ) الشعبة ( ${sectionDisplay} )`;
 }
 
