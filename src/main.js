@@ -414,13 +414,6 @@ function parseClassSection(name) {
   };
 }
 
-function buildBlockHeaderInfo(className, section) {
-  const rawClass = String(className ?? '').trim();
-  const classDisplay = rawClass === 'الصف' ? '' : rawClass.replace(/^الصف\s+/u, '').trim();
-  const sectionDisplay = String(section ?? '').trim();
-  return `الصف ( ${classDisplay} ) الشعبة ( ${sectionDisplay} )`;
-}
-
 function chunkArray(items, size) {
   const out = [];
   for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
@@ -448,7 +441,8 @@ function allocateBlocks(dateLogs) {
 }
 
 function buildRegisterBlockHTML(block, index) {
-  const headerInfo = escapeHtml(buildBlockHeaderInfo(block?.className || '', block?.section || ''));
+  const className = escapeHtml(block?.className || '');
+  const section = escapeHtml(block?.section || '');
   const names = Array.isArray(block?.names) ? block.names : [];
   const rows = Array.from({ length: 11 }).map((_, i) => {
     const name = names[i] || '';
@@ -464,7 +458,10 @@ function buildRegisterBlockHTML(block, index) {
     <div class="reg-block" data-block-index="${index}">
       <div class="reg-block-header">
         <div class="reg-num-col">ت</div>
-        <div class="reg-info">${headerInfo}</div>
+        <div class="reg-info">
+          الصف ( <span class="reg-fill-field">${className}</span> )
+          الشعبة ( <span class="reg-fill-field reg-fill-section">${section}</span> )
+        </div>
       </div>
       <div class="reg-block-rows">${rows}
       </div>
