@@ -861,7 +861,7 @@ function buildRegisterBlockHTML(block, index) {
       <div class="reg-block-rows">${rows}
       </div>
       <div class="reg-block-footer">
-        <span>اسم المعلم وتوقيعه /</span>
+        <span class="teacher-label">اسم المعلم وتوقيعه /</span>
         <span class="reg-dots-line"></span>
       </div>
     </div>`;
@@ -898,6 +898,174 @@ function buildRegisterPageHTML({ dateStr, blocks }) {
   </div>
   <div class="reg-grid">${pageBlocks}
   </div>`;
+}
+
+function hideRegisterTextForCapture(pageEl) {
+  const targets = [
+    ...pageEl.querySelectorAll('.reg-s-row .reg-name-cell'),
+    ...pageEl.querySelectorAll('.reg-s-row .reg-num-col'),
+    ...pageEl.querySelectorAll('.reg-block-header .reg-num-col'),
+    ...pageEl.querySelectorAll('.reg-block-header .reg-info'),
+    ...pageEl.querySelectorAll('.reg-block-footer .teacher-label')
+  ];
+  targets.forEach((el) => el.style.setProperty('color', 'transparent', 'important'));
+}
+
+function fitTextToWidth(ctx, text, maxWidthCss, baseFontCssPx, weight, minFontCssPx) {
+  const value = String(text ?? '').trim();
+  if (!value || maxWidthCss <= 0) {
+    return { text: value, fontCssPx: baseFontCssPx, shrunk: false, truncated: false };
+  }
+
+  let fontCssPx = baseFontCssPx;
+  const setFont = () => { ctx.font = `${weight} ${fontCssPx}px Cairo, sans-serif`; };
+  setFont();
+  let width = ctx.measureText(value).width;
+  if (width <= maxWidthCss) {
+    return { text: value, fontCssPx, shrunk: false, truncated: false };
+  }
+
+  let shrunk = false;
+  while (fontCssPx > minFontCssPx + 0.001) {
+    fontCssPx = Math.max(minFontCssPx, fontCssPx - 0.5);
+    setFont();
+    width = ctx.measureText(value).width;
+    shrunk = true;
+    if (width <= maxWidthCss) {
+      return { text: value, fontCssPx, shrunk, truncated: false };
+    }
+  }
+
+  const ellipsis = '…';
+  let shortened = '';
+  setFont();
+  for (const ch of Array.from(value)) {
+    const candidate = shortened + ch;
+    if (ctx.measureText(candidate + ellipsis).width > maxWidthCss) break;
+    shortened = candidate;
+  }
+  return { text: shortened + ellipsis, fontCssPx, shrunk, truncated: true };
+}
+
+function ensureFooterDotsClear(pageEl) {
+  const ctx = document.createElement('canvas').getContext('2d');
+  if (!ctx) return 0;
+
+  let adjusted = 0;
+  pageEl.querySelectorAll('.reg-block-footer').forEach((footer) => {
+    const label = footer.querySelector('.teacher-label');
+    const dots = footer.querySelector('.reg-dots-line');
+    if (!label || !dots) return;
+
+    const base = parseFloat(getComputedStyle(label).fontSize) || 9.33;
+    ctx.font = `800 ${base}px Cairo, sans-serif`;
+    const needed = ctx.measureText(label.textContent.trim()).width + 2;
+
+    const footerStyle = getComputedStyle(footer);
+    const pad = (parseFloat(footerStyle.paddingLeft) || 0) + (parseFloat(footerStyle.paddingRight) || 0);
+    const footerRect = footer.getBoundingClientRect();
+    const labelRect = label.getBoundingClientRect();
+    const dotsRect = dots.getBoundingClientRect();
+    const overlap = Math.min(labelRect.right, dotsRect.right) - Math.max(labelRect.left, dotsRect.left);
+
+    if (overlap > 0 || labelRect.width < needed) {
+      const available = footerRect.width - pad - needed - 2;
+      if (available > 0) {
+        dots.style.flex = '0 0 auto';
+        dots.style.width = `${available}px`;
+        adjusted += 1;
+      }
+    }
+  });
+  return adjusted;
+}
+
+function drawCenteredRegisterText(ctx, value, el, boxEl, pageRect, scale, fontWeight, color) {
+  const text = String(value ?? '').trim();
+  if (!text) return;
+
+  const cellRect = el.getBoundingClientRect();
+  const boxRect = (boxEl || el).getBoundingClientRect();
+  const x = (cellRect.left - pageRect.left) * scale;
+  const y = (boxRect.top - pageRect.top) * scale;
+  const w = cellRect.width * scale;
+  const h = boxRect.height * scale;
+  if (!w || !h) return;
+
+  ctx.fillStyle = color;
+  const baseFontCss = parseFloat(getComputedStyle(el).fontSize) || 8;
+  const floorCss = Math.max(0.85 * baseFontCss, 7);
+  const maxGlyphHeightCanvas = Math.max(1, h - 2 * scale);
+
+  let fontCss = baseFontCss;
+  const setScaledFont = () => { ctx.font = `${fontWeight} ${fontCss * scale}px Cairo, sans-serif`; };
+  setScaledFont();
+  let measure = ctx.measureText(text);
+  let glyphHeight = measure.actualBoundingBoxAscent + measure.actualBoundingBoxDescent;
+
+  if (glyphHeight > maxGlyphHeightCanvas) {
+    while (fontCss > floorCss + 0.001) {
+      fontCss = Math.max(floorCss, fontCss - 0.5);
+      setScaledFont();
+      measure = ctx.measureText(text);
+      glyphHeight = measure.actualBoundingBoxAscent + measure.actualBoundingBoxDescent;
+      if (glyphHeight <= maxGlyphHeightCanvas) break;
+    }
+  }
+
+  const cellStyle = getComputedStyle(el);
+  const padL = parseFloat(cellStyle.paddingLeft) || 0;
+  const padR = parseFloat(cellStyle.paddingRight) || 0;
+  const maxWidthCss = Math.max(1, cellRect.width - padL - padR + 1);
+  const fitted = fitTextToWidth(ctx, text, maxWidthCss, fontCss, fontWeight, floorCss);
+
+  ctx.font = `${fontWeight} ${fitted.fontCssPx * scale}px Cairo, sans-serif`;
+  const finalMeasure = ctx.measureText(fitted.text);
+  const centerX = x + w / 2;
+  const baselineY = (y + h / 2) +
+    (finalMeasure.actualBoundingBoxAscent - finalMeasure.actualBoundingBoxDescent) / 2;
+
+  ctx.fillText(fitted.text, centerX, baselineY);
+}
+
+function drawRegisterTextOnCanvas(canvas, pageEl) {
+  const pageRect = pageEl.getBoundingClientRect();
+  if (!pageRect.width || !pageRect.height) return;
+
+  const scaleX = canvas.width / pageRect.width;
+  const scaleY = canvas.height / pageRect.height;
+  if (!Number.isFinite(scaleX) || scaleX <= 0) return;
+
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.direction = 'rtl';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+
+  pageEl.querySelectorAll('.reg-s-row').forEach((row) => {
+    const nameCell = row.querySelector('.reg-name-cell');
+    const numCell = row.querySelector('.reg-num-col');
+    if (nameCell) drawCenteredRegisterText(ctx, nameCell.textContent, nameCell, row, pageRect, scaleX, 700, '#111827');
+    if (numCell) drawCenteredRegisterText(ctx, numCell.textContent, numCell, row, pageRect, scaleX, 800, '#111827');
+  });
+
+  pageEl.querySelectorAll('.reg-block').forEach((block) => {
+    const header = block.querySelector('.reg-block-header');
+    const footer = block.querySelector('.reg-block-footer');
+    const headerNum = header?.querySelector('.reg-num-col');
+    const headerInfo = header?.querySelector('.reg-info');
+    const footerLabel = footer?.querySelector('.teacher-label');
+    if (headerNum) drawCenteredRegisterText(ctx, headerNum.textContent, headerNum, header, pageRect, scaleX, 800, '#0f172a');
+    if (headerInfo) drawCenteredRegisterText(ctx, headerInfo.textContent, headerInfo, header, pageRect, scaleX, 800, '#0f172a');
+    if (footerLabel) drawCenteredRegisterText(ctx, footerLabel.textContent, footerLabel, footer, pageRect, scaleX, 800, '#0f172a');
+  });
+
+  ctx.restore();
 }
 
 /* ============================================================
@@ -1395,6 +1563,8 @@ async function exportLogsPDF(logs) {
         wrapper.style.cssText = 'position:fixed;left:-10000px;top:0;margin:0;box-shadow:none;z-index:-1;';
         wrapper.innerHTML = buildRegisterPageHTML({ dateStr: date, blocks: pageBlocks });
         document.body.appendChild(wrapper);
+        hideRegisterTextForCapture(wrapper);
+        window.__regFooterDotsAdjusted = ensureFooterDotsClear(wrapper);
 
         try {
           const canvas = await html2canvas(wrapper, {
@@ -1402,6 +1572,7 @@ async function exportLogsPDF(logs) {
             backgroundColor: '#ffffff',
             useCORS: true
           });
+          drawRegisterTextOnCanvas(canvas, wrapper);
           const imgData = canvas.toDataURL('image/png');
           const imgW = pageW;
           const imgH = canvas.height * imgW / canvas.width;
