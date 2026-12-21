@@ -1,6 +1,6 @@
 {
   "appId": "com.hassaninali.s1v1",
-  "appName": "نظام الغياب",
+  "appName": "سجلات الغياب ForgeMind",
   "webDir": "www",
   "server": {
     "url": "https://s1v1-attendance.vercel.app",

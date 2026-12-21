@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">نظام الغياب</string>
-    <string name="title_activity_main">نظام الغياب</string>
+    <string name="app_name">سجلات الغياب ForgeMind</string>
+    <string name="title_activity_main">سجلات الغياب ForgeMind</string>
     <string name="package_name">com.hassaninali.s1v1</string>
     <string name="custom_url_scheme">com.hassaninali.s1v1</string>
 </resources>
