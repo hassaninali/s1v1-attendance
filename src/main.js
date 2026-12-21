@@ -445,32 +445,212 @@ async function saveEdit() {
   }
 }
 
+/* --- سجلات الغياب: توحيد/إصلاح بدون تغيير تنسيق PDF --- */
+function dedupeNames(names) {
+  const out = [];
+  const seen = new Set();
+  (Array.isArray(names) ? names : []).forEach(value => {
+    const name = String(value ?? '').trim();
+    if (!name || seen.has(name)) return;
+    seen.add(name);
+    out.push(name);
+  });
+  return out;
+}
+
+function mergeAbsentees(...arrays) {
+  return dedupeNames(arrays.flatMap(arr => Array.isArray(arr) ? arr : []));
+}
+
+function sameNames(a, b) {
+  const x = Array.isArray(a) ? a : [];
+  const y = Array.isArray(b) ? b : [];
+  return x.length === y.length && x.every((v, i) => String(v ?? '') === String(y[i] ?? ''));
+}
+
+function compareLogsByCreatedAt(a, b) {
+  const ca = String(a?.createdAt || '');
+  const cb = String(b?.createdAt || '');
+  if (ca !== cb) return ca.localeCompare(cb);
+  return String(a?.id || '').localeCompare(String(b?.id || ''));
+}
+
+function findClassForLog(log) {
+  if (!log) return null;
+  const byId = log.classId ? state.classes.find(c => c.id === log.classId) : null;
+  if (byId) return byId;
+  const name = String(log.className || '').trim();
+  return name ? state.classes.find(c => c.name === name) || null : null;
+}
+
+function logIdentity(log, cls) {
+  const id = cls?.id || '';
+  const name = id ? '' : String(log?.className || '').trim();
+  return `${id || name}|${String(log?.date || '').trim()}`;
+}
+
+function findLogForClassDate(classId, className, date) {
+  const targetDate = String(date || '').trim();
+  const byId = classId ? state.logs.find(l => l.date === targetDate && l.classId === classId) : null;
+  if (byId) return byId;
+  const name = String(className || '').trim();
+  return name
+    ? state.logs.find(l => l.date === targetDate && String(l.className || '').trim() === name) || null
+    : null;
+}
+
+function getLogRoster(log) {
+  if (!log) return null;
+  const byId = log.classId ? state.classes.find(c => c.id === log.classId) : null;
+  if (byId) return byId.students.map(s => String(s.name ?? ''));
+  const name = String(log.className || '').trim();
+  const byName = name ? state.classes.find(c => c.name === name) : null;
+  if (byName) return byName.students.map(s => String(s.name ?? ''));
+  if (Array.isArray(log.studentsSnapshot)) {
+    return log.studentsSnapshot.map(n => String(n ?? '').trim()).filter(Boolean);
+  }
+  return null;
+}
+
+function mergeLogsForExport(logs) {
+  const groups = new Map();
+  (Array.isArray(logs) ? logs : []).forEach(log => {
+    if (!log || !Array.isArray(log.absentees) || !log.absentees.length) return;
+    const date = String(log.date || '').trim();
+    if (!date) return;
+    const cls = findClassForLog(log);
+    const key = logIdentity(log, cls);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(log);
+  });
+
+  return [...groups.values()].map(group => {
+    const sorted = [...group].sort(compareLogsByCreatedAt);
+    const base = { ...sorted[0] };
+    base.absentees = mergeAbsentees(...sorted.map(l => l.absentees));
+    base.studentsSnapshot = Array.isArray(base.studentsSnapshot) ? [...base.studentsSnapshot] : base.studentsSnapshot;
+    if (!String(base.className || '').trim()) {
+      const withName = sorted.find(l => String(l.className || '').trim());
+      if (withName) base.className = withName.className;
+    }
+    if (!Array.isArray(base.studentsSnapshot) || !base.studentsSnapshot.length) {
+      const withSnapshot = sorted.find(l => Array.isArray(l.studentsSnapshot) && l.studentsSnapshot.length);
+      if (withSnapshot) base.studentsSnapshot = [...withSnapshot.studentsSnapshot];
+    }
+    return base;
+  });
+}
+
+function repairAndMergeLogs() {
+  if (!Array.isArray(state.logs)) {
+    state.logs = [];
+    saveLogs();
+    return;
+  }
+
+  let changed = false;
+
+  state.logs.forEach(log => {
+    if (!log || typeof log !== 'object') return;
+
+    const cls = findClassForLog(log);
+    if (cls) {
+      if (log.classId !== cls.id) {
+        log.classId = cls.id;
+        changed = true;
+      }
+      if (!String(log.className || '').trim()) {
+        log.className = cls.name;
+        changed = true;
+      }
+      const roster = cls.students.map(s => String(s.name ?? ''));
+      if (!sameNames(log.studentsSnapshot, roster)) {
+        log.studentsSnapshot = roster;
+        changed = true;
+      }
+    }
+
+    const original = Array.isArray(log.absentees) ? log.absentees : null;
+    const cleaned = dedupeNames(original);
+    if (!original || !sameNames(original, cleaned)) {
+      log.absentees = cleaned;
+      changed = true;
+    }
+  });
+
+  const groups = new Map();
+  state.logs.forEach(log => {
+    const cls = findClassForLog(log);
+    const key = logIdentity(log, cls);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(log);
+  });
+
+  const merged = [];
+  groups.forEach(group => {
+    if (group.length === 1) {
+      merged.push(group[0]);
+      return;
+    }
+
+    const sorted = [...group].sort(compareLogsByCreatedAt);
+    const base = sorted[0];
+    const names = mergeAbsentees(...sorted.map(l => l.absentees));
+    if (!sameNames(base.absentees, names)) {
+      base.absentees = names;
+      changed = true;
+    }
+    if (!String(base.className || '').trim()) {
+      const withName = sorted.find(l => String(l.className || '').trim());
+      if (withName) {
+        base.className = withName.className;
+        changed = true;
+      }
+    }
+    if (!Array.isArray(base.studentsSnapshot) || !base.studentsSnapshot.length) {
+      const withSnapshot = sorted.find(l => Array.isArray(l.studentsSnapshot) && l.studentsSnapshot.length);
+      if (withSnapshot) {
+        base.studentsSnapshot = [...withSnapshot.studentsSnapshot];
+        changed = true;
+      }
+    }
+    merged.push(base);
+  });
+
+  if (merged.length !== state.logs.length) changed = true;
+  state.logs = merged;
+  if (changed) saveLogs();
+}
+
 function currentLog() {
   return state.logs.find(l => l.id === currentLogId) || null;
 }
 
 function renderAddNameList() {
   const log = currentLog();
-  const cls = log ? state.classes.find(c => c.id === log.classId) : null;
-  document.getElementById('addNameTitle').textContent = cls
-    ? `إضافة اسم - ${cls.name}`
-    : 'إضافة اسم - الصف غير موجود';
+  document.getElementById('addNameTitle').textContent = `إضافة اسم - ${log?.className || ''}`;
 
   const list = document.getElementById('addNameList');
-  if (!cls) {
-    list.innerHTML = '<p class="text-sm text-gray-400">الصف غير موجود</p>';
-    return;
-  }
-  if (!cls.students.length) {
-    list.innerHTML = '<p class="text-sm text-gray-400">لا يوجد طلاب في هذا الصف</p>';
+  if (!log) {
+    list.innerHTML = '';
     return;
   }
 
-  list.innerHTML = cls.students.map((s, i) => {
-    const added = log.absentees.includes(s.name);
+  const roster = getLogRoster(log);
+  if (roster === null) {
+    list.innerHTML = '<p class="text-sm text-gray-400 text-center py-4">لا توجد قائمة طلاب متاحة لهذا السجل — يمكنك إضافة الاسم يدوياً</p>';
+    return;
+  }
+  if (!roster.length) {
+    list.innerHTML = '<p class="text-sm text-gray-400 text-center py-4">لا يوجد طلاب في هذا الصف</p>';
+    return;
+  }
+
+  list.innerHTML = roster.map((name, i) => {
+    const added = log.absentees.includes(name);
     return `
       <div class="flex items-center justify-between bg-gray-50 rounded-lg px-3 py-2 text-sm">
-        <span class="font-semibold text-gray-700">${escapeHtml(s.name)}</span>
+        <span class="font-semibold text-gray-700">${escapeHtml(name)}</span>
         <button data-action="add-roster-student" data-index="${i}"
                 class="${added ? 'bg-gray-200 text-gray-400 cursor-not-allowed' : 'bg-indigo-600 hover:bg-indigo-700 text-white'} text-xs font-bold px-3 py-1.5 rounded-lg transition"
                 ${added ? 'disabled' : ''}>${added ? 'مضاف' : 'إضافة'}</button>
@@ -494,8 +674,9 @@ function addManualName() {
   const log = currentLog();
   if (!log) return;
   const input = document.getElementById('addNameInput');
-  const name = input.value.trim();
-  if (!name) return alert('الرجاء إدخال اسم');
+  const names = dedupeNames([input.value]);
+  if (!names.length) return alert('الرجاء إدخال اسم');
+  const name = names[0];
   if (log.absentees.includes(name)) return alert('الاسم موجود بالفعل');
 
   log.absentees.push(name);
@@ -933,12 +1114,12 @@ document.addEventListener('click', async e => {
 
   if (action === 'add-roster-student') {
     const log = currentLog();
-    const cls = state.classes.find(c => c.id === log?.classId);
-    const student = cls?.students[Number(btn.dataset.index)];
-    if (!log || !student) return;
-    if (log.absentees.includes(student.name)) return alert('الاسم موجود بالفعل');
+    const roster = getLogRoster(log);
+    const name = roster?.[Number(btn.dataset.index)];
+    if (!log || name === undefined) return;
+    if (log.absentees.includes(name)) return alert('الاسم موجود بالفعل');
 
-    log.absentees.push(student.name);
+    log.absentees.push(name);
     saveLogs();
     renderLogs();
     renderAddNameList();
@@ -1041,13 +1222,28 @@ document.getElementById('saveAttBtn').addEventListener('click', () => {
   const checked = [...document.querySelectorAll('#attStudentsBox input[type=checkbox]:checked')];
   if (!checked.length) return alert('لم تحدد أي طالب غائب');
 
+  const roster = cls.students.map(s => String(s.name ?? ''));
+  const newNames = checked.map(cb => cb.dataset.name);
+  const existing = findLogForClassDate(cls.id, cls.name, date);
+
+  if (existing) {
+    existing.absentees = mergeAbsentees(existing.absentees, newNames);
+    existing.className = cls.name;
+    existing.studentsSnapshot = roster;
+    saveLogs(); // حفظ محلي فقط
+    renderAttendanceStudents(); // تصفير التحديد
+    showView('logs');
+    return;
+  }
+
   state.logs.unshift({
     id: uid(),
     classId,
     className: cls.name,
     date,
     createdAt: new Date().toISOString(),
-    absentees: checked.map(cb => cb.dataset.name)
+    absentees: newNames,
+    studentsSnapshot: roster
   });
 
   saveLogs(); // حفظ محلي فقط
@@ -1113,6 +1309,9 @@ document.getElementById('exportAllBtn').addEventListener('click', () => exportLo
    ============================================================ */
 async function exportLogsPDF(logs) {
   if (!logs || !logs.length) return alert('لا يوجد سجل للتصدير');
+
+  logs = mergeLogsForExport(logs);
+  if (!logs.length) return alert('لا يوجد سجل للتصدير');
 
   const groups = new Map();
   logs.forEach((log) => {
@@ -1197,6 +1396,7 @@ async function startApp() {
   try {
     document.getElementById('attDate').value = todayISO();
     await loadData(); // تحميل السجلات المحلية وبيانات Firestore
+    repairAndMergeLogs(); // توحيد السجلات قبل أي عرض
 
     const loading = document.getElementById('loading-screen');
     const appContent = document.getElementById('app-content');
