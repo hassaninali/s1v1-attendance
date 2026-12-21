@@ -41,6 +41,8 @@ function showStartupError(error) {
 const LOGS_STORAGE_KEY = 'school_attendance_logs_v1'; // السجلات تبقى محلية
 let state = { classes: [], logs: [] };
 let appStarted = false;
+let editingTarget = null;
+let currentLogId = null;
 
 // تحميل البيانات
 async function loadData() {
@@ -384,6 +386,134 @@ function setupSettingsUI() {
   });
 }
 
+function closeEditModal() {
+  editingTarget = null;
+  document.getElementById('editModal').classList.add('hidden');
+}
+
+function openEditModal({ type, classId, studentId, title, value }) {
+  editingTarget = { type, classId, studentId };
+  document.getElementById('editModalTitle').textContent = title;
+  const input = document.getElementById('editInput');
+  input.value = value ?? '';
+  document.getElementById('editModal').classList.remove('hidden');
+  input.focus();
+  input.select();
+}
+
+function refreshAttendanceIfActive() {
+  if (document.getElementById('view-attendance')?.classList.contains('hidden')) return;
+  renderAttendanceClassSelect();
+  renderAttendanceStudents();
+}
+
+async function saveEdit() {
+  if (!editingTarget) return;
+  const name = document.getElementById('editInput').value.trim();
+
+  if (editingTarget.type === 'class') {
+    if (!name) return alert('الرجاء إدخال اسم الصف');
+    const cls = state.classes.find(c => c.id === editingTarget.classId);
+    if (!cls) return closeEditModal();
+
+    cls.name = name;
+    state.logs.forEach(log => {
+      if (log.classId === cls.id) log.className = name;
+    });
+    saveLogs();
+    renderClasses();
+    renderLogs();
+    refreshAttendanceIfActive();
+    await saveClassToCloud(cls);
+    closeEditModal();
+    return;
+  }
+
+  if (editingTarget.type === 'student') {
+    if (!name) return alert('الرجاء إدخال اسم الطالب');
+    const cls = state.classes.find(c => c.id === editingTarget.classId);
+    const student = cls?.students.find(s => s.id === editingTarget.studentId);
+    if (!cls || !student) return closeEditModal();
+    if (cls.students.some(s => s.id !== student.id && s.name === name)) return alert('هذا الاسم موجود مسبقاً');
+
+    student.name = name;
+    await saveClassToCloud(cls);
+    renderClasses();
+    refreshAttendanceIfActive();
+    document.getElementById('students-' + cls.id)?.classList.remove('hidden');
+    closeEditModal();
+  }
+}
+
+function currentLog() {
+  return state.logs.find(l => l.id === currentLogId) || null;
+}
+
+function renderAddNameList() {
+  const log = currentLog();
+  const cls = log ? state.classes.find(c => c.id === log.classId) : null;
+  document.getElementById('addNameTitle').textContent = cls
+    ? `إضافة اسم - ${cls.name}`
+    : 'إضافة اسم - الصف غير موجود';
+
+  const list = document.getElementById('addNameList');
+  if (!cls) {
+    list.innerHTML = '<p class="text-sm text-gray-400">الصف غير موجود</p>';
+    return;
+  }
+  if (!cls.students.length) {
+    list.innerHTML = '<p class="text-sm text-gray-400">لا يوجد طلاب في هذا الصف</p>';
+    return;
+  }
+
+  list.innerHTML = cls.students.map((s, i) => {
+    const added = log.absentees.includes(s.name);
+    return `
+      <div class="flex items-center justify-between bg-gray-50 rounded-lg px-3 py-2 text-sm">
+        <span class="font-semibold text-gray-700">${escapeHtml(s.name)}</span>
+        <button data-action="add-roster-student" data-index="${i}"
+                class="${added ? 'bg-gray-200 text-gray-400 cursor-not-allowed' : 'bg-indigo-600 hover:bg-indigo-700 text-white'} text-xs font-bold px-3 py-1.5 rounded-lg transition"
+                ${added ? 'disabled' : ''}>${added ? 'مضاف' : 'إضافة'}</button>
+      </div>`;
+  }).join('');
+}
+
+function openAddNameModal(logId) {
+  currentLogId = logId;
+  document.getElementById('addNameInput').value = '';
+  renderAddNameList();
+  document.getElementById('addNameModal').classList.remove('hidden');
+}
+
+function closeAddNameModal() {
+  document.getElementById('addNameModal').classList.add('hidden');
+  currentLogId = null;
+}
+
+function addManualName() {
+  const log = currentLog();
+  if (!log) return;
+  const input = document.getElementById('addNameInput');
+  const name = input.value.trim();
+  if (!name) return alert('الرجاء إدخال اسم');
+  if (log.absentees.includes(name)) return alert('الاسم موجود بالفعل');
+
+  log.absentees.push(name);
+  input.value = '';
+  saveLogs();
+  renderLogs();
+  renderAddNameList();
+}
+
+document.getElementById('saveEditBtn').addEventListener('click', saveEdit);
+document.getElementById('cancelEditBtn').addEventListener('click', closeEditModal);
+document.getElementById('closeEditBtn').addEventListener('click', closeEditModal);
+document.getElementById('editOverlay').addEventListener('click', closeEditModal);
+document.getElementById('closeAddNameBtn').addEventListener('click', closeAddNameModal);
+document.getElementById('addNameOverlay').addEventListener('click', closeAddNameModal);
+document.getElementById('addManualNameBtn').addEventListener('click', addManualName);
+
+
 function parseDateParts(dateStr) {
   const m = String(dateStr || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!m) return null;
@@ -578,8 +708,12 @@ function classCardHTML(c) {
     ? c.students.map((s, i) => `
         <div class="flex items-center justify-between bg-gray-50 hover:bg-gray-100 rounded-lg px-3 py-2 text-sm transition">
           <span><span class="text-gray-400 ml-2">${i + 1}.</span>${escapeHtml(s.name)}</span>
-          <button data-action="delete-student" data-class="${c.id}" data-id="${s.id}"
-                  class="text-red-400 hover:text-red-600 font-bold px-1">✕</button>
+          <div class="flex gap-1">
+            <button data-action="edit-student" data-class="${c.id}" data-id="${s.id}"
+                    class="text-indigo-400 hover:text-indigo-600 font-bold px-1" title="تعديل الاسم">✏️</button>
+            <button data-action="delete-student" data-class="${c.id}" data-id="${s.id}"
+                    class="text-red-400 hover:text-red-600 font-bold px-1">✕</button>
+          </div>
         </div>`).join('')
     : '<p class="text-sm text-gray-400 text-center py-3">لا يوجد طلاب بعد — استخدم زر استيراد إكسل أو أضف يدوياً</p>';
 
@@ -593,8 +727,12 @@ function classCardHTML(c) {
             عدد الطلاب: <span class="font-bold text-indigo-600">${c.students.length}</span>
           </p>
         </div>
-        <button data-action="delete-class" data-id="${c.id}"
-                class="text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg p-2 transition" title="حذف الصف">🗑️</button>
+        <div class="flex gap-1">
+          <button data-action="edit-class" data-id="${c.id}"
+                  class="text-indigo-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg p-2 transition" title="تعديل اسم الصف">✏️</button>
+          <button data-action="delete-class" data-id="${c.id}"
+                  class="text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg p-2 transition" title="حذف الصف">🗑️</button>
+        </div>
       </div>
     </div>
 
@@ -733,6 +871,22 @@ document.addEventListener('click', async e => {
   if (!btn) return;
   const action = btn.dataset.action;
 
+
+  if (action === 'edit-class') {
+    const cls = state.classes.find(c => c.id === btn.dataset.id);
+    if (!cls) return;
+    openEditModal({ type: 'class', classId: cls.id, title: 'تعديل اسم الصف', value: cls.name });
+    return;
+  }
+
+  if (action === 'edit-student') {
+    const cls = state.classes.find(c => c.id === btn.dataset.class);
+    const student = cls?.students.find(s => s.id === btn.dataset.id);
+    if (!cls || !student) return;
+    openEditModal({ type: 'student', classId: cls.id, studentId: student.id, title: 'تعديل اسم الطالب', value: student.name });
+    return;
+  }
+
   if (action === 'delete-class') {
     const cls = state.classes.find(c => c.id === btn.dataset.id);
     if (!cls) return;
@@ -772,9 +926,43 @@ document.addEventListener('click', async e => {
     document.getElementById('students-' + cls.id)?.classList.remove('hidden');
   }
 
+  if (action === 'add-name') {
+    openAddNameModal(btn.dataset.id);
+    return;
+  }
+
+  if (action === 'add-roster-student') {
+    const log = currentLog();
+    const cls = state.classes.find(c => c.id === log?.classId);
+    const student = cls?.students[Number(btn.dataset.index)];
+    if (!log || !student) return;
+    if (log.absentees.includes(student.name)) return alert('الاسم موجود بالفعل');
+
+    log.absentees.push(student.name);
+    saveLogs();
+    renderLogs();
+    renderAddNameList();
+    return;
+  }
+
+  if (action === 'delete-absentee') {
+    const log = state.logs.find(l => l.id === btn.dataset.id);
+    if (!log) return;
+    const index = Number(btn.dataset.index);
+    if (!Number.isInteger(index) || index < 0 || index >= log.absentees.length) return;
+
+    log.absentees.splice(index, 1);
+    saveLogs();
+    renderLogs();
+    return;
+  }
+
+
   if (action === 'export-log') {
     const log = state.logs.find(l => l.id === btn.dataset.id);
-    if (log) exportLogsPDF(state.logs.filter(l => l.date === log.date));
+    if (!log) return;
+    if (!log.absentees.length) return alert('لا يوجد غائبون في هذا السجل');
+    exportLogsPDF(state.logs.filter(l => l.date === log.date));
   }
 
   if (action === 'export-all') {
@@ -895,6 +1083,8 @@ function renderLogEntry(log) {
         <span class="bg-red-50 text-red-700 font-bold text-sm px-3 py-1.5 rounded-full">
           ${log.absentees.length} غائب
         </span>
+        <button data-action="add-name" data-id="${log.id}"
+                class="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold px-3 py-1.5 rounded-lg transition">➕ إضافة اسم</button>
         <button data-action="export-log" data-id="${log.id}"
                 class="bg-red-600 hover:bg-red-700 text-white text-sm font-bold px-3 py-1.5 rounded-lg transition">📄 PDF</button>
         <button data-action="delete-log" data-id="${log.id}"
@@ -902,10 +1092,16 @@ function renderLogEntry(log) {
       </div>
     </div>
 
-    <div class="mt-4 flex flex-wrap gap-2">
-      ${log.absentees.map(n =>
-        `<span class="bg-gray-100 text-gray-700 text-sm px-3 py-1 rounded-lg">${escapeHtml(n)}</span>`
-      ).join('')}
+    <div class="mt-4 space-y-2">
+      ${log.absentees.length
+        ? log.absentees.map((n, i) => `
+            <div class="flex items-center justify-between bg-gray-50 rounded-lg px-3 py-2 text-sm">
+              <span class="font-semibold text-gray-700">${escapeHtml(n)}</span>
+              <button data-action="delete-absentee" data-id="${log.id}" data-index="${i}"
+                      class="text-red-400 hover:text-red-600 font-bold px-1" title="حذف الاسم">✕</button>
+            </div>`
+          ).join('')
+        : '<p class="text-sm text-gray-400">لا يوجد غائبون</p>'}
     </div>
   </div>`;
 }
@@ -920,6 +1116,7 @@ async function exportLogsPDF(logs) {
 
   const groups = new Map();
   logs.forEach((log) => {
+    if (!Array.isArray(log?.absentees) || !log.absentees.length) return;
     const date = String(log?.date || '').trim();
     if (!date) return;
     if (!groups.has(date)) groups.set(date, []);

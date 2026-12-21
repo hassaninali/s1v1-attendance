@@ -162,6 +162,47 @@
   </div>
 </div>
 
+<!-- نافذة تعديل الاسم -->
+<div id="editModal" class="hidden fixed inset-0 z-[120]">
+  <div id="editOverlay" class="absolute inset-0 bg-black/50"></div>
+  <div class="relative min-h-full flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-white rounded-2xl shadow-xl border border-gray-200 p-6">
+      <div class="flex items-center justify-between mb-5">
+        <h2 id="editModalTitle" class="text-xl font-extrabold text-gray-800">تعديل الاسم</h2>
+        <button id="closeEditBtn" type="button" class="w-9 h-9 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-600 font-bold">✕</button>
+      </div>
+      <input id="editInput" type="text"
+             class="w-full border-2 border-gray-200 rounded-xl px-4 py-3 outline-none focus:border-indigo-500 transition">
+      <div class="flex gap-2 justify-end mt-5">
+        <button id="cancelEditBtn" type="button"
+                class="bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold px-4 py-2.5 rounded-xl transition">إلغاء</button>
+        <button id="saveEditBtn" type="button"
+                class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-5 py-2.5 rounded-xl transition">حفظ</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- نافذة إضافة اسم للسجل -->
+<div id="addNameModal" class="hidden fixed inset-0 z-[120]">
+  <div id="addNameOverlay" class="absolute inset-0 bg-black/50"></div>
+  <div class="relative min-h-full flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-white rounded-2xl shadow-xl border border-gray-200 p-6">
+      <div class="flex items-center justify-between mb-5">
+        <h2 id="addNameTitle" class="text-xl font-extrabold text-gray-800">إضافة اسم</h2>
+        <button id="closeAddNameBtn" type="button" class="w-9 h-9 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-600 font-bold">✕</button>
+      </div>
+      <div id="addNameList" class="max-h-64 overflow-y-auto space-y-2 mb-4"></div>
+      <div class="flex gap-2">
+        <input id="addNameInput" type="text" placeholder="اسم يدوي..."
+               class="flex-1 border-2 border-gray-200 rounded-xl px-4 py-2.5 outline-none focus:border-indigo-500 transition">
+        <button id="addManualNameBtn" type="button"
+                class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2.5 rounded-xl transition">إضافة</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <script type="module" src="/src/main.js"></script>
 </body>
 </html>
