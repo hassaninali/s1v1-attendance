@@ -166,6 +166,55 @@ async function savePdfNatively(pdf, fileName) {
   return { uri: result?.uri, shared: false };
 }
 
+function setupNativeBottomNav() {
+  if (!isNativeApp()) return;
+  document.documentElement.classList.add('native-app');
+
+  if (document.getElementById('nativeBottomNav')) return;
+
+  const headerNav = document.querySelector('header nav');
+  if (headerNav) headerNav.style.display = 'none';
+
+  const origSettingsBtn = document.getElementById('settingsBtn');
+  if (origSettingsBtn) origSettingsBtn.style.display = 'none';
+
+  const icons = {
+    grid: '<rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect>',
+    checkSquare: '<polyline points="9 11 12 14 22 4"></polyline><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>',
+    fileText: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline>',
+    settings: '<circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>'
+  };
+
+  const items = [
+    { view: 'classes', label: 'الصفوف', icon: icons.grid },
+    { view: 'attendance', label: 'الغياب', icon: icons.checkSquare },
+    { view: 'logs', label: 'السجل', icon: icons.fileText },
+    { settings: true, label: 'الإعدادات', icon: icons.settings }
+  ];
+
+  const bar = document.createElement('div');
+  bar.className = 'native-bottom-nav';
+  bar.id = 'nativeBottomNav';
+  bar.innerHTML = items.map(item => `
+    <button type="button"
+            ${item.view ? `data-view="${item.view}"` : ''}
+            ${item.settings ? 'data-native-settings="true"' : ''}
+            aria-label="${item.label}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${item.icon}</svg>
+      <span>${item.label}</span>
+    </button>`).join('');
+
+  document.body.appendChild(bar);
+
+  bar.querySelectorAll('button[data-view]').forEach(btn => {
+    btn.addEventListener('click', () => showView(btn.dataset.view));
+  });
+  bar.querySelector('button[data-native-settings]')?.addEventListener('click', () => {
+    origSettingsBtn?.click();
+  });
+}
+
 function setupNativeBackButton() {
   if (!isNativeApp()) return;
   const App = window.Capacitor?.Plugins?.App;
@@ -1421,6 +1470,10 @@ async function startApp() {
     });
 
     setupSettingsUI();
+    if (isNativeApp()) {
+      document.documentElement.classList.add('native-app');
+      setupNativeBottomNav();
+    }
     showView('classes');
     setupNativeBackButton();
   } catch (e) {
