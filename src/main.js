@@ -43,6 +43,8 @@ let state = { classes: [], logs: [] };
 let appStarted = false;
 let editingTarget = null;
 let currentLogId = null;
+let addNameType = 'absent';
+let pdfExportBusy = false;
 
 // تحميل البيانات
 async function loadData() {
@@ -511,6 +513,43 @@ function mergeAbsentees(...arrays) {
   return dedupeNames(arrays.flatMap(arr => Array.isArray(arr) ? arr : []));
 }
 
+function mergeLeaves(...arrays) {
+  return dedupeNames(arrays.flatMap(arr => Array.isArray(arr) ? arr : []));
+}
+
+function getLogLeaves(log) {
+  return dedupeNames(log?.leaves);
+}
+
+function hasLogEntries(log) {
+  return (Array.isArray(log?.absentees) && log.absentees.length > 0) ||
+         (Array.isArray(log?.leaves) && log.leaves.length > 0);
+}
+
+function isNoAbsenceLog(log) {
+  return log?.noAbsence === true;
+}
+
+function isExportableLog(log) {
+  return hasLogEntries(log) || isNoAbsenceLog(log);
+}
+
+function mergedNoAbsence(sorted) {
+  if (sorted.some(l => hasLogEntries(l))) return false;
+  return sorted.some(l => isNoAbsenceLog(l));
+}
+
+function resolveLogConflicts(absentees, leaves, precedence = 'leave-wins') {
+  const a = dedupeNames(absentees);
+  const l = dedupeNames(leaves);
+  if (precedence === 'leave-wins') {
+    const leaveSet = new Set(l);
+    return { absentees: a.filter(n => !leaveSet.has(n)), leaves: l };
+  }
+  const absentSet = new Set(a);
+  return { absentees: a, leaves: l.filter(n => !absentSet.has(n)) };
+}
+
 function sameNames(a, b) {
   const x = Array.isArray(a) ? a : [];
   const y = Array.isArray(b) ? b : [];
@@ -564,7 +603,7 @@ function getLogRoster(log) {
 function mergeLogsForExport(logs) {
   const groups = new Map();
   (Array.isArray(logs) ? logs : []).forEach(log => {
-    if (!log || !Array.isArray(log.absentees) || !log.absentees.length) return;
+    if (!log || !isExportableLog(log)) return;
     const date = String(log.date || '').trim();
     if (!date) return;
     const cls = findClassForLog(log);
@@ -576,7 +615,14 @@ function mergeLogsForExport(logs) {
   return [...groups.values()].map(group => {
     const sorted = [...group].sort(compareLogsByCreatedAt);
     const base = { ...sorted[0] };
-    base.absentees = mergeAbsentees(...sorted.map(l => l.absentees));
+    const resolved = resolveLogConflicts(
+      mergeAbsentees(...sorted.map(l => l.absentees)),
+      mergeLeaves(...sorted.map(l => getLogLeaves(l))),
+      'leave-wins'
+    );
+    base.absentees = resolved.absentees;
+    base.leaves = resolved.leaves;
+    base.noAbsence = mergedNoAbsence(sorted);
     base.studentsSnapshot = Array.isArray(base.studentsSnapshot) ? [...base.studentsSnapshot] : base.studentsSnapshot;
     if (!String(base.className || '').trim()) {
       const withName = sorted.find(l => String(l.className || '').trim());
@@ -625,6 +671,30 @@ function repairAndMergeLogs() {
       log.absentees = cleaned;
       changed = true;
     }
+
+    const originalLeaves = Array.isArray(log.leaves) ? log.leaves : null;
+    const cleanedLeaves = dedupeNames(originalLeaves);
+    if (!originalLeaves || !sameNames(originalLeaves, cleanedLeaves)) {
+      log.leaves = cleanedLeaves;
+      changed = true;
+    }
+
+    const resolved = resolveLogConflicts(log.absentees, log.leaves, 'leave-wins');
+    if (!sameNames(log.absentees, resolved.absentees) || !sameNames(log.leaves, resolved.leaves)) {
+      log.absentees = resolved.absentees;
+      log.leaves = resolved.leaves;
+      changed = true;
+    }
+
+    const wantNoAbsence = log.noAbsence === true;
+    if (log.noAbsence !== wantNoAbsence) {
+      log.noAbsence = wantNoAbsence;
+      changed = true;
+    }
+    if (wantNoAbsence && hasLogEntries(log)) {
+      log.noAbsence = false;
+      changed = true;
+    }
   });
 
   const groups = new Map();
@@ -644,9 +714,22 @@ function repairAndMergeLogs() {
 
     const sorted = [...group].sort(compareLogsByCreatedAt);
     const base = sorted[0];
-    const names = mergeAbsentees(...sorted.map(l => l.absentees));
-    if (!sameNames(base.absentees, names)) {
-      base.absentees = names;
+    const resolved = resolveLogConflicts(
+      mergeAbsentees(...sorted.map(l => l.absentees)),
+      mergeLeaves(...sorted.map(l => getLogLeaves(l))),
+      'leave-wins'
+    );
+    if (!sameNames(base.absentees, resolved.absentees)) {
+      base.absentees = resolved.absentees;
+      changed = true;
+    }
+    if (!sameNames(base.leaves, resolved.leaves)) {
+      base.leaves = resolved.leaves;
+      changed = true;
+    }
+    const wantNoAbsence = mergedNoAbsence(sorted);
+    if (base.noAbsence !== wantNoAbsence) {
+      base.noAbsence = wantNoAbsence;
       changed = true;
     }
     if (!String(base.className || '').trim()) {
@@ -685,18 +768,27 @@ function renderAddNameList() {
     return;
   }
 
+  const toggle = `
+    <div class="flex gap-2 mb-3 sticky top-0 bg-white pb-1">
+      <button type="button" data-action="set-add-type" data-type="absent"
+              class="flex-1 text-xs font-bold px-3 py-1.5 rounded-lg transition ${addNameType === 'absent' ? 'bg-red-600 text-white' : 'bg-gray-100 text-gray-600'}">غائب</button>
+      <button type="button" data-action="set-add-type" data-type="leave"
+              class="flex-1 text-xs font-bold px-3 py-1.5 rounded-lg transition ${addNameType === 'leave' ? 'bg-amber-500 text-white' : 'bg-gray-100 text-gray-600'}">إجازة</button>
+    </div>`;
+
   const roster = getLogRoster(log);
   if (roster === null) {
-    list.innerHTML = '<p class="text-sm text-gray-400 text-center py-4">لا توجد قائمة طلاب متاحة لهذا السجل — يمكنك إضافة الاسم يدوياً</p>';
+    list.innerHTML = toggle + '<p class="text-sm text-gray-400 text-center py-4">لا توجد قائمة طلاب متاحة لهذا السجل — يمكنك إضافة الاسم يدوياً</p>';
     return;
   }
   if (!roster.length) {
-    list.innerHTML = '<p class="text-sm text-gray-400 text-center py-4">لا يوجد طلاب في هذا الصف</p>';
+    list.innerHTML = toggle + '<p class="text-sm text-gray-400 text-center py-4">لا يوجد طلاب في هذا الصف</p>';
     return;
   }
 
-  list.innerHTML = roster.map((name, i) => {
-    const added = log.absentees.includes(name);
+  const leaves = getLogLeaves(log);
+  list.innerHTML = toggle + roster.map((name, i) => {
+    const added = log.absentees.includes(name) || leaves.includes(name);
     return `
       <div class="flex items-center justify-between bg-gray-50 rounded-lg px-3 py-2 text-sm">
         <span class="font-semibold text-gray-700">${escapeHtml(name)}</span>
@@ -709,6 +801,7 @@ function renderAddNameList() {
 
 function openAddNameModal(logId) {
   currentLogId = logId;
+  addNameType = 'absent';
   document.getElementById('addNameInput').value = '';
   renderAddNameList();
   document.getElementById('addNameModal').classList.remove('hidden');
@@ -726,9 +819,17 @@ function addManualName() {
   const names = dedupeNames([input.value]);
   if (!names.length) return alert('الرجاء إدخال اسم');
   const name = names[0];
-  if (log.absentees.includes(name)) return alert('الاسم موجود بالفعل');
+  if (log.absentees.includes(name) || getLogLeaves(log).includes(name)) {
+    return alert('الاسم موجود بالفعل');
+  }
 
-  log.absentees.push(name);
+  log.noAbsence = false;
+  if (addNameType === 'leave') {
+    if (!Array.isArray(log.leaves)) log.leaves = [];
+    log.leaves.push(name);
+  } else {
+    log.absentees.push(name);
+  }
   input.value = '';
   saveLogs();
   renderLogs();
@@ -829,9 +930,15 @@ function allocateBlocks(dateLogs) {
 
   const blocks = [];
   sorted.forEach((log) => {
-    const names = Array.isArray(log?.absentees) ? log.absentees : [];
-    if (!names.length) return;
+    const names = [
+      ...dedupeNames(log?.absentees),
+      ...getLogLeaves(log).map(n => `${n} (م)`)
+    ];
     const { className, section } = parseClassSection(log?.className || '');
+    if (!names.length) {
+      if (isNoAbsenceLog(log)) blocks.push({ className, section, names: [], noAbsence: true });
+      return;
+    }
     chunkArray(names, 11).forEach((chunk) => {
       blocks.push({ className, section, names: chunk });
     });
@@ -848,12 +955,12 @@ function buildRegisterBlockHTML(block, index) {
     return `
       <div class="reg-s-row">
         <div class="reg-num-col">${number}</div>
-        <div class="reg-name-cell">${escapeHtml(name)}</div>
+        <div class="reg-name-cell" ${name.endsWith(' (م)') ? 'data-leave="true"' : ''}>${escapeHtml(name)}</div>
       </div>`;
   }).join('');
 
   return `
-    <div class="reg-block" data-block-index="${index}">
+    <div class="reg-block" data-block-index="${index}" ${block?.noAbsence ? 'data-no-absence="true"' : ''}>
       <div class="reg-block-header">
         <div class="reg-num-col">ت</div>
         <div class="reg-info">${headerInfo}</div>
@@ -911,7 +1018,7 @@ function hideRegisterTextForCapture(pageEl) {
   targets.forEach((el) => el.style.setProperty('color', 'transparent', 'important'));
 }
 
-function fitTextToWidth(ctx, text, maxWidthCss, baseFontCssPx, weight, minFontCssPx) {
+function fitTextToWidth(ctx, text, maxWidthCss, baseFontCssPx, weight, minFontCssPx, preserveSuffix = '') {
   const value = String(text ?? '').trim();
   if (!value || maxWidthCss <= 0) {
     return { text: value, fontCssPx: baseFontCssPx, shrunk: false, truncated: false };
@@ -937,8 +1044,19 @@ function fitTextToWidth(ctx, text, maxWidthCss, baseFontCssPx, weight, minFontCs
   }
 
   const ellipsis = '…';
-  let shortened = '';
   setFont();
+  if (preserveSuffix && value.endsWith(preserveSuffix)) {
+    const basePart = value.slice(0, -preserveSuffix.length).trimEnd();
+    let shortened = '';
+    for (const ch of Array.from(basePart)) {
+      const candidate = shortened + ch;
+      if (ctx.measureText(candidate + ellipsis + preserveSuffix).width > maxWidthCss) break;
+      shortened = candidate;
+    }
+    return { text: shortened + ellipsis + preserveSuffix, fontCssPx, shrunk, truncated: true };
+  }
+
+  let shortened = '';
   for (const ch of Array.from(value)) {
     const candidate = shortened + ch;
     if (ctx.measureText(candidate + ellipsis).width > maxWidthCss) break;
@@ -1017,7 +1135,8 @@ function drawCenteredRegisterText(ctx, value, el, boxEl, pageRect, scale, fontWe
   const padL = parseFloat(cellStyle.paddingLeft) || 0;
   const padR = parseFloat(cellStyle.paddingRight) || 0;
   const maxWidthCss = Math.max(1, cellRect.width - padL - padR + 1);
-  const fitted = fitTextToWidth(ctx, text, maxWidthCss, fontCss, fontWeight, floorCss);
+  const suffix = el.dataset.leave === 'true' ? ' (م)' : '';
+  const fitted = fitTextToWidth(ctx, text, maxWidthCss, fontCss, fontWeight, floorCss, suffix);
 
   ctx.font = `${fontWeight} ${fitted.fontCssPx * scale}px Cairo, sans-serif`;
   const finalMeasure = ctx.measureText(fitted.text);
@@ -1026,6 +1145,44 @@ function drawCenteredRegisterText(ctx, value, el, boxEl, pageRect, scale, fontWe
     (finalMeasure.actualBoundingBoxAscent - finalMeasure.actualBoundingBoxDescent) / 2;
 
   ctx.fillText(fitted.text, centerX, baselineY);
+}
+
+function drawNoAbsenceStamp(ctx, rowsEl, pageRect, scale) {
+  const rect = rowsEl.getBoundingClientRect();
+  const x = (rect.left - pageRect.left) * scale;
+  const y = (rect.top - pageRect.top) * scale;
+  const w = rect.width * scale;
+  const h = rect.height * scale;
+  if (!w || !h) return;
+
+  const angle = -25 * Math.PI / 180;
+  const pad = 8 * scale;
+  const span = Math.max(1, Math.min(
+    (w - 2 * pad) / Math.cos(angle),
+    (h - 2 * pad) / Math.abs(Math.sin(angle)),
+    w * 0.85
+  ));
+
+  ctx.save();
+  ctx.globalAlpha = 0.9;
+  ctx.strokeStyle = '#dc2626';
+  ctx.fillStyle = '#dc2626';
+  ctx.lineWidth = 2 * scale;
+  ctx.translate(x + w / 2, y + h / 2);
+  ctx.rotate(angle);
+
+  ctx.beginPath();
+  ctx.moveTo(-span / 2, 0);
+  ctx.lineTo(span / 2, 0);
+  ctx.stroke();
+
+  const stamp = fitTextToWidth(ctx, '(لا يوجد غياب)', span * 0.92, 10.5 * scale, 800, 8.5 * scale);
+  ctx.direction = 'rtl';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.font = `800 ${stamp.fontCssPx}px Cairo, sans-serif`;
+  ctx.fillText(stamp.text, 0, -3 * scale);
+  ctx.restore();
 }
 
 function drawRegisterTextOnCanvas(canvas, pageEl) {
@@ -1063,6 +1220,10 @@ function drawRegisterTextOnCanvas(canvas, pageEl) {
     if (headerNum) drawCenteredRegisterText(ctx, headerNum.textContent, headerNum, header, pageRect, scaleX, 800, '#0f172a');
     if (headerInfo) drawCenteredRegisterText(ctx, headerInfo.textContent, headerInfo, header, pageRect, scaleX, 800, '#0f172a');
     if (footerLabel) drawCenteredRegisterText(ctx, footerLabel.textContent, footerLabel, footer, pageRect, scaleX, 800, '#0f172a');
+  });
+
+  pageEl.querySelectorAll('.reg-block[data-no-absence="true"] .reg-block-rows').forEach((rowsEl) => {
+    drawNoAbsenceStamp(ctx, rowsEl, pageRect, scaleX);
   });
 
   ctx.restore();
@@ -1250,17 +1411,38 @@ document.addEventListener('change', e => {
   }
 
   if (t.matches('input[type=checkbox][data-name]')) {
-    const label = t.closest('.absent-item');
-    const badge = label.querySelector('.absent-badge');
+    const row = t.closest('.absent-item');
+    if (!row) return;
+    const badge = row.querySelector('.absent-badge');
     if (t.checked) {
-      label.classList.add('border-red-400', 'bg-red-50');
-      label.classList.remove('border-gray-200');
+      const name = t.dataset.name;
+      row.querySelectorAll('input[type=checkbox][data-name]').forEach(other => {
+        if (other !== t && other.dataset.name === name && other.checked) {
+          other.checked = false;
+          other.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      });
+
+      row.classList.remove('border-gray-200', 'border-red-400', 'border-amber-400', 'bg-red-50', 'bg-amber-50');
+      if (t.dataset.kind === 'leave') {
+        row.classList.add('border-amber-400', 'bg-amber-50');
+        badge.textContent = 'مجاز';
+        badge.className = 'absent-badge mr-auto text-xs font-extrabold text-amber-700 bg-amber-100 px-2.5 py-1 rounded-full';
+      } else {
+        row.classList.add('border-red-400', 'bg-red-50');
+        badge.textContent = 'غائب';
+        badge.className = 'absent-badge mr-auto text-xs font-extrabold text-red-600 bg-red-50 px-2.5 py-1 rounded-full';
+      }
       badge.classList.remove('hidden');
     } else {
-      label.classList.remove('border-red-400', 'bg-red-50');
-      label.classList.add('border-gray-200');
-      badge.classList.add('hidden');
+      const anyChecked = [...row.querySelectorAll('input[type=checkbox][data-name]')].some(cb => cb.checked);
+      if (!anyChecked) {
+        row.classList.remove('border-red-400', 'border-amber-400', 'bg-red-50', 'bg-amber-50');
+        row.classList.add('border-gray-200');
+        badge.classList.add('hidden');
+      }
     }
+    return;
   }
 });
 
@@ -1329,14 +1511,28 @@ document.addEventListener('click', async e => {
     return;
   }
 
+  if (action === 'set-add-type') {
+    addNameType = btn.dataset.type === 'leave' ? 'leave' : 'absent';
+    renderAddNameList();
+    return;
+  }
+
   if (action === 'add-roster-student') {
     const log = currentLog();
     const roster = getLogRoster(log);
     const name = roster?.[Number(btn.dataset.index)];
     if (!log || name === undefined) return;
-    if (log.absentees.includes(name)) return alert('الاسم موجود بالفعل');
+    if (log.absentees.includes(name) || getLogLeaves(log).includes(name)) {
+      return alert('الاسم موجود بالفعل');
+    }
 
-    log.absentees.push(name);
+    log.noAbsence = false;
+    if (addNameType === 'leave') {
+      if (!Array.isArray(log.leaves)) log.leaves = [];
+      log.leaves.push(name);
+    } else {
+      log.absentees.push(name);
+    }
     saveLogs();
     renderLogs();
     renderAddNameList();
@@ -1346,10 +1542,13 @@ document.addEventListener('click', async e => {
   if (action === 'delete-absentee') {
     const log = state.logs.find(l => l.id === btn.dataset.id);
     if (!log) return;
+    const type = btn.dataset.type === 'leave' ? 'leave' : 'absent';
+    if (type === 'leave' && !Array.isArray(log.leaves)) log.leaves = [];
+    const list = type === 'leave' ? log.leaves : log.absentees;
     const index = Number(btn.dataset.index);
-    if (!Number.isInteger(index) || index < 0 || index >= log.absentees.length) return;
+    if (!Number.isInteger(index) || index < 0 || index >= list.length) return;
 
-    log.absentees.splice(index, 1);
+    list.splice(index, 1);
     saveLogs();
     renderLogs();
     return;
@@ -1359,7 +1558,7 @@ document.addEventListener('click', async e => {
   if (action === 'export-log') {
     const log = state.logs.find(l => l.id === btn.dataset.id);
     if (!log) return;
-    if (!log.absentees.length) return alert('لا يوجد غائبون في هذا السجل');
+    if (!isExportableLog(log)) return alert('لا يوجد غائبون أو إجازات في هذا السجل');
     exportLogsPDF(state.logs.filter(l => l.date === log.date));
   }
 
@@ -1413,11 +1612,16 @@ function renderAttendanceStudents() {
   actions.classList.remove('hidden');
 
   box.innerHTML = cls.students.map(s => `
-    <label class="absent-item flex items-center gap-3 p-3 rounded-xl border-2 border-gray-200 cursor-pointer transition hover:border-indigo-300 select-none">
-      <input type="checkbox" class="w-5 h-5 accent-red-600 cursor-pointer" data-name="${escapeHtml(s.name)}">
+    <div class="absent-item flex items-center gap-3 p-3 rounded-xl border-2 border-gray-200 cursor-pointer transition hover:border-indigo-300 select-none">
       <span class="font-semibold text-gray-800">${escapeHtml(s.name)}</span>
+      <label class="flex items-center gap-1 text-xs font-bold text-red-600 cursor-pointer">
+        <input type="checkbox" class="w-4 h-4 accent-red-600 cursor-pointer" data-kind="absent" data-name="${escapeHtml(s.name)}"> غائب
+      </label>
+      <label class="flex items-center gap-1 text-xs font-bold text-amber-700 cursor-pointer">
+        <input type="checkbox" class="w-4 h-4 accent-amber-500 cursor-pointer" data-kind="leave" data-name="${escapeHtml(s.name)}"> إجازة
+      </label>
       <span class="absent-badge mr-auto text-xs font-extrabold text-red-600 bg-red-50 px-2.5 py-1 rounded-full hidden">غائب</span>
-    </label>`).join('');
+    </div>`).join('');
 }
 
 document.getElementById('attClassSelect').addEventListener('change', renderAttendanceStudents);
@@ -1436,15 +1640,23 @@ document.getElementById('saveAttBtn').addEventListener('click', () => {
   const cls = state.classes.find(c => c.id === classId);
   const date = document.getElementById('attDate').value || todayISO();
 
-  const checked = [...document.querySelectorAll('#attStudentsBox input[type=checkbox]:checked')];
-  if (!checked.length) return alert('لم تحدد أي طالب غائب');
+  const absentChecked = [...document.querySelectorAll('#attStudentsBox input[type=checkbox][data-kind="absent"]:checked')];
+  const leaveChecked = [...document.querySelectorAll('#attStudentsBox input[type=checkbox][data-kind="leave"]:checked')];
+  if (!absentChecked.length && !leaveChecked.length) {
+    return alert('لم تحدد أي طالب غائب أو إجازة');
+  }
 
+  const absentNames = dedupeNames(absentChecked.map(cb => cb.dataset.name));
+  const leaveNames = dedupeNames(leaveChecked.map(cb => cb.dataset.name));
   const roster = cls.students.map(s => String(s.name ?? ''));
-  const newNames = checked.map(cb => cb.dataset.name);
   const existing = findLogForClassDate(cls.id, cls.name, date);
 
   if (existing) {
-    existing.absentees = mergeAbsentees(existing.absentees, newNames);
+    const baseAbs = (existing.absentees || []).filter(n => !leaveNames.includes(n));
+    const baseLeaves = getLogLeaves(existing).filter(n => !absentNames.includes(n));
+    existing.absentees = mergeAbsentees(baseAbs, absentNames);
+    existing.leaves = mergeLeaves(baseLeaves, leaveNames);
+    existing.noAbsence = false;
     existing.className = cls.name;
     existing.studentsSnapshot = roster;
     saveLogs(); // حفظ محلي فقط
@@ -1459,8 +1671,10 @@ document.getElementById('saveAttBtn').addEventListener('click', () => {
     className: cls.name,
     date,
     createdAt: new Date().toISOString(),
-    absentees: newNames,
-    studentsSnapshot: roster
+    absentees: absentNames,
+    leaves: leaveNames,
+    studentsSnapshot: roster,
+    noAbsence: false
   });
 
   saveLogs(); // حفظ محلي فقط
@@ -1485,6 +1699,9 @@ function renderLogs() {
 }
 
 function renderLogEntry(log) {
+  const absentees = dedupeNames(log.absentees);
+  const leaves = getLogLeaves(log);
+  const noAbsence = isNoAbsenceLog(log);
   return `
   <div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-5">
     <div class="flex items-start justify-between gap-3 flex-wrap">
@@ -1493,9 +1710,10 @@ function renderLogEntry(log) {
         <div class="text-sm text-gray-500 mt-1">📅 التاريخ: ${escapeHtml(log.date)}</div>
       </div>
       <div class="flex items-center gap-2 flex-wrap">
-        <span class="bg-red-50 text-red-700 font-bold text-sm px-3 py-1.5 rounded-full">
-          ${log.absentees.length} غائب
-        </span>
+        ${noAbsence
+          ? '<span class="bg-emerald-50 text-emerald-700 font-bold text-sm px-3 py-1.5 rounded-full">لا يوجد غياب</span>'
+          : `${absentees.length ? `<span class="bg-red-50 text-red-700 font-bold text-sm px-3 py-1.5 rounded-full">${absentees.length} غائب</span>` : ''}
+             ${leaves.length ? `<span class="bg-amber-100 text-amber-800 font-bold text-sm px-3 py-1.5 rounded-full">${leaves.length} إجازة</span>` : ''}`}
         <button data-action="add-name" data-id="${log.id}"
                 class="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold px-3 py-1.5 rounded-lg transition">➕ إضافة اسم</button>
         <button data-action="export-log" data-id="${log.id}"
@@ -1505,17 +1723,30 @@ function renderLogEntry(log) {
       </div>
     </div>
 
-    <div class="mt-4 space-y-2">
-      ${log.absentees.length
-        ? log.absentees.map((n, i) => `
-            <div class="flex items-center justify-between bg-gray-50 rounded-lg px-3 py-2 text-sm">
-              <span class="font-semibold text-gray-700">${escapeHtml(n)}</span>
-              <button data-action="delete-absentee" data-id="${log.id}" data-index="${i}"
-                      class="text-red-400 hover:text-red-600 font-bold px-1" title="حذف الاسم">✕</button>
-            </div>`
-          ).join('')
-        : '<p class="text-sm text-gray-400">لا يوجد غائبون</p>'}
-    </div>
+    ${noAbsence
+      ? '<p class="text-sm text-emerald-700 font-semibold mt-4">لا يوجد غياب</p>'
+      : (absentees.length || leaves.length
+        ? `${absentees.length ? `
+            <div class="text-xs font-extrabold text-red-600 mt-3">غائبون</div>
+            <div class="mt-1 space-y-2">
+              ${absentees.map((n, i) => `
+                <div class="flex items-center justify-between bg-gray-50 rounded-lg px-3 py-2 text-sm">
+                  <span class="font-semibold text-gray-700">${escapeHtml(n)}</span>
+                  <button data-action="delete-absentee" data-id="${log.id}" data-type="absent" data-index="${i}"
+                          class="text-red-400 hover:text-red-600 font-bold px-1" title="حذف الاسم">✕</button>
+                </div>`).join('')}
+            </div>` : ''}
+          ${leaves.length ? `
+            <div class="text-xs font-extrabold text-amber-700 mt-3">مجازون</div>
+            <div class="mt-1 space-y-2">
+              ${leaves.map((n, i) => `
+                <div class="flex items-center justify-between bg-amber-50 rounded-lg px-3 py-2 text-sm">
+                  <span class="font-semibold text-gray-700">${escapeHtml(n)} <span class="text-xs font-extrabold text-amber-700">مجاز</span></span>
+                  <button data-action="delete-absentee" data-id="${log.id}" data-type="leave" data-index="${i}"
+                          class="text-amber-600 hover:text-amber-800 font-bold px-1" title="حذف الإجازة">✕</button>
+                </div>`).join('')}
+            </div>` : ''}`
+        : '<p class="text-sm text-gray-400 mt-4">لا يوجد غائبون ولا إجازات</p>')}
   </div>`;
 }
 
@@ -1524,15 +1755,133 @@ document.getElementById('exportAllBtn').addEventListener('click', () => exportLo
 /* ============================================================
    6) تصدير PDF (سجل الغيابات الدوار)
    ============================================================ */
+function ensurePdfExportToast() {
+  if (document.getElementById('pdfExportToast')) return;
+  const toast = document.createElement('div');
+  toast.id = 'pdfExportToast';
+  toast.className = 'hidden fixed bottom-24 inset-x-0 mx-auto w-max max-w-[90vw] z-[200] bg-gray-900/90 text-white text-sm font-bold px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-2 pointer-events-none';
+  toast.innerHTML = '<span class="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin"></span><span>جاري التصدير إلى PDF...</span>';
+  document.body.appendChild(toast);
+}
+
+function showPdfToast() {
+  ensurePdfExportToast();
+  document.getElementById('pdfExportToast')?.classList.remove('hidden');
+}
+
+function hidePdfToast() {
+  document.getElementById('pdfExportToast')?.classList.add('hidden');
+}
+
+function openNoAbsenceModal() {
+  if (!state.classes.length) return alert('لا توجد صفوف');
+  const sel = document.getElementById('noAbsenceClassSelect');
+  sel.innerHTML = state.classes.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('');
+  document.getElementById('noAbsenceDate').value = todayISO();
+  document.getElementById('noAbsenceModal').classList.remove('hidden');
+}
+
+function closeNoAbsenceModal() {
+  document.getElementById('noAbsenceModal')?.classList.add('hidden');
+}
+
+function saveNoAbsence() {
+  const classId = document.getElementById('noAbsenceClassSelect').value;
+  const date = document.getElementById('noAbsenceDate').value;
+  if (!classId) return alert('اختر الصف أولاً');
+  if (!date) return alert('اختر التاريخ أولاً');
+
+  const cls = state.classes.find(c => c.id === classId);
+  if (!cls) return;
+
+  const existing = findLogForClassDate(cls.id, cls.name, date);
+  const roster = cls.students.map(s => String(s.name ?? ''));
+
+  if (existing) {
+    if (isNoAbsenceLog(existing)) return alert('لا يوجد غياب مسجل بالفعل لهذا الصف والتاريخ');
+    if (hasLogEntries(existing)) return alert('يوجد سجل غياب لهذا الصف والتاريخ');
+    existing.noAbsence = true;
+    existing.className = cls.name;
+    existing.studentsSnapshot = roster;
+  } else {
+    state.logs.unshift({
+      id: uid(),
+      classId: cls.id,
+      className: cls.name,
+      date,
+      createdAt: new Date().toISOString(),
+      absentees: [],
+      leaves: [],
+      studentsSnapshot: roster,
+      noAbsence: true
+    });
+  }
+
+  saveLogs();
+  renderLogs();
+  closeNoAbsenceModal();
+}
+
+function setupNoAbsenceUI() {
+  const header = document.querySelector('#view-logs .flex.items-center.justify-between');
+  if (!header || document.getElementById('noAbsenceBtn')) return;
+
+  const btn = document.createElement('button');
+  btn.id = 'noAbsenceBtn';
+  btn.type = 'button';
+  btn.className = 'bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-5 py-2.5 rounded-xl transition';
+  btn.textContent = '✅ لا يوجد غياب';
+  header.insertBefore(btn, document.getElementById('exportAllBtn'));
+
+  const modal = document.createElement('div');
+  modal.id = 'noAbsenceModal';
+  modal.className = 'hidden fixed inset-0 z-[130]';
+  modal.innerHTML = `
+    <div id="noAbsenceOverlay" class="absolute inset-0 bg-black/50"></div>
+    <div class="relative min-h-full flex items-center justify-center p-4">
+      <div class="w-full max-w-md bg-white rounded-2xl shadow-xl border border-gray-200 p-6">
+        <div class="flex items-center justify-between mb-5">
+          <h2 class="text-xl font-extrabold text-gray-800">تسجيل لا يوجد غياب</h2>
+          <button id="closeNoAbsenceBtn" type="button" class="w-9 h-9 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-600 font-bold">✕</button>
+        </div>
+        <div class="space-y-4">
+          <div>
+            <label for="noAbsenceClassSelect" class="block text-sm font-bold text-gray-700 mb-2">الصف والشعبة</label>
+            <select id="noAbsenceClassSelect" class="w-full border-2 border-gray-200 rounded-xl px-4 py-3 outline-none focus:border-emerald-500 transition"></select>
+          </div>
+          <div>
+            <label for="noAbsenceDate" class="block text-sm font-bold text-gray-700 mb-2">التاريخ</label>
+            <input id="noAbsenceDate" type="date" class="w-full border-2 border-gray-200 rounded-xl px-4 py-3 outline-none focus:border-emerald-500 transition">
+          </div>
+        </div>
+        <div class="flex gap-2 justify-end mt-5">
+          <button id="cancelNoAbsenceBtn" type="button" class="bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold px-4 py-2.5 rounded-xl transition">إلغاء</button>
+          <button id="saveNoAbsenceBtn" type="button" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-5 py-2.5 rounded-xl transition">حفظ</button>
+        </div>
+      </div>
+    </div>`;
+  document.body.appendChild(modal);
+
+  btn.addEventListener('click', openNoAbsenceModal);
+  document.getElementById('noAbsenceOverlay').addEventListener('click', closeNoAbsenceModal);
+  document.getElementById('closeNoAbsenceBtn').addEventListener('click', closeNoAbsenceModal);
+  document.getElementById('cancelNoAbsenceBtn').addEventListener('click', closeNoAbsenceModal);
+  document.getElementById('saveNoAbsenceBtn').addEventListener('click', saveNoAbsence);
+}
+
 async function exportLogsPDF(logs) {
-  if (!logs || !logs.length) return alert('لا يوجد سجل للتصدير');
+  if (pdfExportBusy) return;
+  pdfExportBusy = true;
+  showPdfToast();
+  try {
+    if (!logs || !logs.length) return alert('لا يوجد سجل للتصدير');
 
   logs = mergeLogsForExport(logs);
   if (!logs.length) return alert('لا يوجد سجل للتصدير');
 
   const groups = new Map();
   logs.forEach((log) => {
-    if (!Array.isArray(log?.absentees) || !log.absentees.length) return;
+    if (!log || !isExportableLog(log)) return;
     const date = String(log?.date || '').trim();
     if (!date) return;
     if (!groups.has(date)) groups.set(date, []);
@@ -1542,7 +1891,6 @@ async function exportLogsPDF(logs) {
   const dates = [...groups.keys()].sort();
   if (!dates.length) return alert('لا يوجد سجل للتصدير');
 
-  try {
     if (document.fonts?.ready) await document.fonts.ready;
 
     const { jsPDF } = window.jspdf;
@@ -1603,6 +1951,9 @@ async function exportLogsPDF(logs) {
   } catch (err) {
     console.error(err);
     alert('حدث خطأ أثناء إنشاء ملف PDF');
+  } finally {
+    pdfExportBusy = false;
+    hidePdfToast();
   }
 }
 
@@ -1641,6 +1992,8 @@ async function startApp() {
     });
 
     setupSettingsUI();
+    setupNoAbsenceUI();
+    ensurePdfExportToast();
     if (isNativeApp()) {
       document.documentElement.classList.add('native-app');
       setupNativeBottomNav();
