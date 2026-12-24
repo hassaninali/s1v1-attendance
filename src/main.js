@@ -50,14 +50,19 @@ function showOfflineScreen() {
   loading.style.display = 'flex';
   if (appContent) appContent.style.display = 'none';
   loading.innerHTML = `
-    <div class="text-center p-6 bg-white rounded-2xl border border-gray-200 shadow-sm max-w-lg">
-      <div class="text-5xl mb-4">📡</div>
-      <p class="text-indigo-600 font-bold text-lg mb-2">لا يوجد إنترنت</p>
-      <p class="text-gray-600 text-sm mb-4">يرجى تشغيل الـ Wi-Fi والاتصال بالإنترنت</p>
-      <button id="offlineRetryBtn" type="button"
-              class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-5 py-2.5 rounded-xl transition">
-        إعادة المحاولة
-      </button>
+    <div class="w-full h-full flex items-center justify-center p-6 bg-gradient-to-bl from-indigo-600 via-indigo-500 to-purple-600">
+      <div class="w-full max-w-md bg-white rounded-3xl shadow-2xl p-8 text-center">
+        <div class="text-6xl mb-4">📡</div>
+        <h1 class="text-xl font-extrabold text-gray-800 mb-2">انقطع الاتصال بالإنترنت</h1>
+        <p class="text-sm text-gray-600 leading-relaxed mb-6">
+          يرجى تشغيل الـ Wi-Fi والتأكد من وجود اتصال بالإنترنت ثم المحاولة مرة أخرى
+        </p>
+        <button id="offlineRetryBtn" type="button"
+                class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-6 py-3 rounded-xl transition">
+          إعادة المحاولة
+        </button>
+        <p class="text-xs font-bold text-indigo-500 mt-6 pt-4 border-t border-gray-100">مع تحيات ForgeMind</p>
+      </div>
     </div>`;
   document.getElementById('offlineRetryBtn').onclick = () => location.reload();
 }
@@ -2417,6 +2422,11 @@ async function bootstrap() {
 }
 
 bootstrap();
+
+/* تسجيل Service Worker بصمت: يتيح شاشة عدم الاتصال المخصصة عند فتح الموقع بدون إنترنت */
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
 
 /* مراقبة الاتصال: انقطاع مؤقت يعرض شاشة عدم الاتصال، وعودته تعيد تحميل التطبيق */
 window.addEventListener('offline', () => {
