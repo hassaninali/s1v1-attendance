@@ -36,6 +36,142 @@ function showStartupError(error) {
 }
 
 /* ============================================================
+   0.2) شاشة عدم الاتصال (تستخدم #loading-screen)
+   ============================================================ */
+function isOffline() {
+  return navigator.onLine === false;
+}
+
+function showOfflineScreen() {
+  const loading = document.getElementById('loading-screen');
+  const appContent = document.getElementById('app-content');
+  if (!loading) return;
+  loading.classList.remove('hidden');
+  loading.style.display = 'flex';
+  if (appContent) appContent.style.display = 'none';
+  loading.innerHTML = `
+    <div class="text-center p-6 bg-white rounded-2xl border border-gray-200 shadow-sm max-w-lg">
+      <div class="text-5xl mb-4">📡</div>
+      <p class="text-indigo-600 font-bold text-lg mb-2">لا يوجد إنترنت</p>
+      <p class="text-gray-600 text-sm mb-4">يرجى تشغيل الـ Wi-Fi والاتصال بالإنترنت</p>
+      <button id="offlineRetryBtn" type="button"
+              class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-5 py-2.5 rounded-xl transition">
+        إعادة المحاولة
+      </button>
+    </div>`;
+  document.getElementById('offlineRetryBtn').onclick = () => location.reload();
+}
+
+/* ============================================================
+   0.3) نافذة تنبيه/تأكيد مخصصة (بديل alert/confirm)
+   ============================================================ */
+function ensureAppModal() {
+  let modal = document.getElementById('appModal');
+  if (modal) return modal;
+  modal = document.createElement('div');
+  modal.id = 'appModal';
+  modal.className = 'hidden fixed inset-0 z-[180]';
+  modal.innerHTML = `
+    <div id="appModalOverlay" class="absolute inset-0 bg-black/50"></div>
+    <div class="relative min-h-full flex items-center justify-center p-4">
+      <div id="appModalCard" class="w-full max-w-md bg-white rounded-2xl shadow-xl border border-gray-200 p-6 text-center"></div>
+    </div>`;
+  document.body.appendChild(modal);
+  return modal;
+}
+
+// تنبيه: يُغلق بزر موافق / Esc / Enter / الضغط خارج النافذة. لا يرفض الـ promise أبداً.
+function showAppAlert(message, options = {}) {
+  const okText = options.confirmText || 'موافق';
+  return new Promise(resolve => {
+    const modal = ensureAppModal();
+    const card = document.getElementById('appModalCard');
+    const overlay = document.getElementById('appModalOverlay');
+    let settled = false;
+
+    const close = () => {
+      if (settled) return;
+      settled = true;
+      document.removeEventListener('keydown', onKey);
+      modal.classList.add('hidden');
+      resolve();
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape' || e.key === 'Enter') {
+        e.preventDefault();
+        close();
+      }
+    };
+
+    card.innerHTML = `
+      <div class="text-4xl mb-3">⚠️</div>
+      <p class="app-modal-message text-gray-700 font-bold whitespace-pre-line leading-relaxed"></p>
+      <div class="flex justify-center gap-2 mt-5">
+        <button id="appModalOk" type="button"
+                class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-6 py-2.5 rounded-xl transition"></button>
+      </div>`;
+    card.querySelector('.app-modal-message').textContent = String(message ?? '');
+    card.querySelector('#appModalOk').textContent = okText;
+    card.querySelector('#appModalOk').onclick = close;
+    overlay.onclick = close;
+    document.addEventListener('keydown', onKey);
+
+    modal.classList.remove('hidden');
+    card.querySelector('#appModalOk').focus();
+  });
+}
+
+// تأكيد: يرجع true عند تأكيد، false عند إلغاء/Esc/الضغط خارج النافذة.
+function showAppConfirm(message, options = {}) {
+  const confirmText = options.confirmText || 'تأكيد';
+  const cancelText = options.cancelText || 'إلغاء';
+  const danger = options.danger !== false;
+  return new Promise(resolve => {
+    const modal = ensureAppModal();
+    const card = document.getElementById('appModalCard');
+    const overlay = document.getElementById('appModalOverlay');
+    let settled = false;
+
+    const close = (result) => {
+      if (settled) return;
+      settled = true;
+      document.removeEventListener('keydown', onKey);
+      modal.classList.add('hidden');
+      resolve(result);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        close(false);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        close(true);
+      }
+    };
+
+    card.innerHTML = `
+      <div class="text-4xl mb-3">❓</div>
+      <p class="app-modal-message text-gray-700 font-bold whitespace-pre-line leading-relaxed"></p>
+      <div class="flex justify-center gap-2 mt-5">
+        <button id="appModalCancel" type="button"
+                class="bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold px-5 py-2.5 rounded-xl transition"></button>
+        <button id="appModalConfirm" type="button"
+                class="${danger ? 'bg-red-600 hover:bg-red-700' : 'bg-indigo-600 hover:bg-indigo-700'} text-white font-bold px-5 py-2.5 rounded-xl transition"></button>
+      </div>`;
+    card.querySelector('.app-modal-message').textContent = String(message ?? '');
+    card.querySelector('#appModalCancel').textContent = cancelText;
+    card.querySelector('#appModalConfirm').textContent = confirmText;
+    card.querySelector('#appModalCancel').onclick = () => close(false);
+    card.querySelector('#appModalConfirm').onclick = () => close(true);
+    overlay.onclick = () => close(false);
+    document.addEventListener('keydown', onKey);
+
+    modal.classList.remove('hidden');
+    card.querySelector('#appModalCancel').focus();
+  });
+}
+
+/* ============================================================
    1) إدارة البيانات
    ============================================================ */
 const LOGS_STORAGE_KEY = 'school_attendance_logs_v1'; // السجلات تبقى محلية
@@ -45,6 +181,10 @@ let editingTarget = null;
 let currentLogId = null;
 let addNameType = 'absent';
 let pdfExportBusy = false;
+// الجرد: علامات جلسة فقط (تُفقد عند إعادة التحميل)، لا تدخل السجلات ولا PDF ولا كشف التغييرات
+const jardState = new Map(); // `${classId}|${date}` -> Set(studentId)
+let attBaseline = { classId: '', date: '', absent: new Set(), leave: new Set() };
+let attSwitchBusy = false;
 
 // تحميل البيانات
 async function loadData() {
@@ -83,6 +223,51 @@ async function loadData() {
 // حفظ السجلات محلياً
 function saveLogs() {
   localStorage.setItem(LOGS_STORAGE_KEY, JSON.stringify(state.logs));
+}
+
+/* --- الحذف التلقائي للسجلات --- */
+const AUTO_CLEAR_HOURS_KEY = 'school_logs_auto_clear_hours';
+const DEFAULT_AUTO_CLEAR_HOURS = 15;
+
+function getAutoClearHoursRaw() {
+  try { return localStorage.getItem(AUTO_CLEAR_HOURS_KEY); } catch { return null; }
+}
+
+// الافتراضي 15 ساعة عند أول تشغيل. 0/فارغ/غير صالح = معطّل (لا حذف).
+function getAutoClearHours() {
+  const raw = getAutoClearHoursRaw();
+  if (raw === null) return DEFAULT_AUTO_CLEAR_HOURS;
+  const n = Number.parseInt(String(raw).trim(), 10);
+  return Number.isFinite(n) && n >= 1 ? n : 0;
+}
+
+function setAutoClearHours(value) {
+  const n = Number.parseInt(String(value ?? '').trim(), 10);
+  const normalized = Number.isFinite(n) && n >= 1 ? String(n) : '0';
+  try {
+    localStorage.setItem(AUTO_CLEAR_HOURS_KEY, normalized);
+  } catch (e) {
+    console.warn('تعذر حفظ إعداد الحذف التلقائي', e);
+  }
+}
+
+// حذف السجلات الأقدم من عدد الساعات المحدد. السجل بلا createdAt/تاريخ تالف يبقى دائماً.
+function pruneOldLogs() {
+  const hours = getAutoClearHours();
+  if (!hours) return false;
+  const cutoff = Date.now() - hours * 3600000;
+  const before = state.logs.length;
+  state.logs = state.logs.filter(log => {
+    const t = Date.parse(String(log?.createdAt || ''));
+    if (!Number.isFinite(t)) return true;
+    return t >= cutoff;
+  });
+  const changed = state.logs.length !== before;
+  if (changed) {
+    saveLogs();
+    if (!document.getElementById('view-logs')?.classList.contains('hidden')) renderLogs();
+  }
+  return changed;
 }
 
 // حفظ صف واحد إلى Firestore
@@ -340,7 +525,7 @@ function setSchoolLogo(dataUrl) {
     localStorage.setItem(LOGO_STORAGE_KEY, dataUrl);
   } catch (e) {
     console.warn('تعذر حفظ الشعار', e);
-    alert('تعذر حفظ الشعار');
+    showAppAlert('تعذر حفظ الشعار');
   }
 }
 
@@ -375,8 +560,13 @@ function updateLogoPreview() {
 function openSettingsModal() {
   const modal = document.getElementById('settingsModal');
   const yearInput = document.getElementById('academicYearInput');
+  const hoursInput = document.getElementById('autoClearHoursInput');
   if (!modal) return;
   if (yearInput) yearInput.value = getAcademicYear();
+  if (hoursInput) {
+    const raw = getAutoClearHoursRaw();
+    hoursInput.value = raw === null ? String(DEFAULT_AUTO_CLEAR_HOURS) : String(getAutoClearHours());
+  }
   updateLogoPreview();
   modal.classList.remove('hidden');
 }
@@ -404,16 +594,27 @@ function setupSettingsUI() {
     e.target.value = getAcademicYear();
   });
 
+  const hoursInput = document.getElementById('autoClearHoursInput');
+  hoursInput?.addEventListener('change', (e) => {
+    setAutoClearHours(e.target.value);
+    e.target.value = String(getAutoClearHours());
+    pruneOldLogs(); // تطبيق فوري عند تغيير الإعداد
+  });
+  hoursInput?.addEventListener('blur', (e) => {
+    setAutoClearHours(e.target.value);
+    e.target.value = String(getAutoClearHours());
+  });
+
   logoInput?.addEventListener('change', (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      alert('الرجاء اختيار صورة صالحة');
+      showAppAlert('الرجاء اختيار صورة صالحة');
       return;
     }
     if (file.size > 1000000) {
-      alert('حجم الصورة كبير جداً (الحد الأقصى 1MB)');
+      showAppAlert('حجم الصورة كبير جداً (الحد الأقصى 1MB)');
       return;
     }
 
@@ -421,13 +622,13 @@ function setupSettingsUI() {
     reader.onload = () => {
       const dataUrl = String(reader.result || '');
       if (!dataUrl.startsWith('data:image/')) {
-        alert('الرجاء اختيار صورة صالحة');
+        showAppAlert('الرجاء اختيار صورة صالحة');
         return;
       }
       setSchoolLogo(dataUrl);
       updateLogoPreview();
     };
-    reader.onerror = () => alert('الرجاء اختيار صورة صالحة');
+    reader.onerror = () => showAppAlert('الرجاء اختيار صورة صالحة');
     reader.readAsDataURL(file);
   });
 
@@ -463,7 +664,7 @@ async function saveEdit() {
   const name = document.getElementById('editInput').value.trim();
 
   if (editingTarget.type === 'class') {
-    if (!name) return alert('الرجاء إدخال اسم الصف');
+    if (!name) return showAppAlert('الرجاء إدخال اسم الصف');
     const cls = state.classes.find(c => c.id === editingTarget.classId);
     if (!cls) return closeEditModal();
 
@@ -474,6 +675,7 @@ async function saveEdit() {
     saveLogs();
     renderClasses();
     renderLogs();
+    renderStudentsModal(); // تحديث عنوان النافذة إن كانت مفتوحة لهذا الصف
     refreshAttendanceIfActive();
     await saveClassToCloud(cls);
     closeEditModal();
@@ -481,17 +683,17 @@ async function saveEdit() {
   }
 
   if (editingTarget.type === 'student') {
-    if (!name) return alert('الرجاء إدخال اسم الطالب');
+    if (!name) return showAppAlert('الرجاء إدخال اسم الطالب');
     const cls = state.classes.find(c => c.id === editingTarget.classId);
     const student = cls?.students.find(s => s.id === editingTarget.studentId);
     if (!cls || !student) return closeEditModal();
-    if (cls.students.some(s => s.id !== student.id && s.name === name)) return alert('هذا الاسم موجود مسبقاً');
+    if (cls.students.some(s => s.id !== student.id && s.name === name)) return showAppAlert('هذا الاسم موجود مسبقاً');
 
     student.name = name;
     await saveClassToCloud(cls);
     renderClasses();
+    renderStudentsModal(); // تحديث صف الطالب داخل النافذة إن كانت مفتوحة
     refreshAttendanceIfActive();
-    document.getElementById('students-' + cls.id)?.classList.remove('hidden');
     closeEditModal();
   }
 }
@@ -817,10 +1019,10 @@ function addManualName() {
   if (!log) return;
   const input = document.getElementById('addNameInput');
   const names = dedupeNames([input.value]);
-  if (!names.length) return alert('الرجاء إدخال اسم');
+  if (!names.length) return showAppAlert('الرجاء إدخال اسم');
   const name = names[0];
   if (log.absentees.includes(name) || getLogLeaves(log).includes(name)) {
-    return alert('الاسم موجود بالفعل');
+    return showAppAlert('الاسم موجود بالفعل');
   }
 
   log.noAbsence = false;
@@ -1233,6 +1435,7 @@ function drawRegisterTextOnCanvas(canvas, pageEl) {
    2) التنقل بين الصفحات
    ============================================================ */
 function showView(view) {
+  closeStudentsModal(); // النافذة لا تطفو فوق صفحات أخرى
   document.querySelectorAll('[data-view]').forEach(b =>
     b.classList.toggle('nav-active', b.dataset.view === view));
 
@@ -1263,69 +1466,118 @@ function renderClasses() {
 }
 
 function classCardHTML(c) {
-  const studentsHtml = c.students.length
-    ? c.students.map((s, i) => `
-        <div class="flex items-center justify-between bg-gray-50 hover:bg-gray-100 rounded-lg px-3 py-2 text-sm transition">
-          <span><span class="text-gray-400 ml-2">${i + 1}.</span>${escapeHtml(s.name)}</span>
-          <div class="flex gap-1">
-            <button data-action="edit-student" data-class="${c.id}" data-id="${s.id}"
-                    class="text-indigo-400 hover:text-indigo-600 font-bold px-1" title="تعديل الاسم">✏️</button>
-            <button data-action="delete-student" data-class="${c.id}" data-id="${s.id}"
-                    class="text-red-400 hover:text-red-600 font-bold px-1">✕</button>
-          </div>
-        </div>`).join('')
-    : '<p class="text-sm text-gray-400 text-center py-3">لا يوجد طلاب بعد — استخدم زر استيراد إكسل أو أضف يدوياً</p>';
-
   return `
-  <div class="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
-    <div class="bg-gradient-to-l from-indigo-50 to-purple-50 p-4 border-b border-gray-200">
-      <div class="flex items-start justify-between gap-2">
-        <div>
-          <h3 class="font-extrabold text-lg text-gray-800">${escapeHtml(c.name)}</h3>
-          <p class="text-sm text-gray-500 mt-1">
+  <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+    <div class="bg-gradient-to-l from-indigo-50 to-purple-50 p-3 border-b border-gray-200">
+      <div class="flex items-start justify-between gap-1 min-w-0">
+        <div class="min-w-0">
+          <h3 class="font-bold text-base text-gray-800 truncate" title="${escapeHtml(c.name)}">${escapeHtml(c.name)}</h3>
+          <p class="text-xs text-gray-500 mt-0.5">
             عدد الطلاب: <span class="font-bold text-indigo-600">${c.students.length}</span>
           </p>
         </div>
-        <div class="flex gap-1">
+        <div class="flex gap-1 shrink-0">
           <button data-action="edit-class" data-id="${c.id}"
-                  class="text-indigo-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg p-2 transition" title="تعديل اسم الصف">✏️</button>
+                  class="text-indigo-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg p-1.5 text-sm transition" title="تعديل اسم الصف">✏️</button>
           <button data-action="delete-class" data-id="${c.id}"
-                  class="text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg p-2 transition" title="حذف الصف">🗑️</button>
+                  class="text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg p-1.5 text-sm transition" title="حذف الصف">🗑️</button>
         </div>
       </div>
     </div>
 
-    <div class="p-4">
-      <div class="flex flex-wrap gap-2">
-        <label class="cursor-pointer bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold px-3 py-2 rounded-lg transition">
+    <div class="p-3">
+      <div class="flex flex-wrap gap-1.5">
+        <label class="cursor-pointer bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-2.5 py-1.5 rounded-lg transition">
           📥 استيراد إكسل
           <input type="file" accept=".xlsx,.xls,.csv" class="hidden"
                  data-action="import" data-id="${c.id}">
         </label>
-        <button data-action="toggle-students" data-id="${c.id}"
-                class="bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-bold px-3 py-2 rounded-lg transition">
+        <button data-action="open-students" data-id="${c.id}"
+                class="bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold px-2.5 py-1.5 rounded-lg transition">
           👥 عرض الطلاب
         </button>
-      </div>
-
-      <div id="students-${c.id}" class="hidden mt-4 space-y-2">
-        ${studentsHtml}
-        <div class="flex gap-2 pt-2">
-          <input type="text" placeholder="إضافة طالب يدوياً..." data-manual="${c.id}"
-                 class="flex-1 border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-indigo-400">
-          <button data-action="add-student" data-id="${c.id}"
-                  class="bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold px-3 py-2 rounded-lg transition">إضافة</button>
-        </div>
       </div>
     </div>
   </div>`;
 }
 
+/* --- نافذة عرض طلاب الصف --- */
+let studentsModalClassId = null;
+
+function openStudentsModal(classId) {
+  const cls = state.classes.find(c => c.id === classId);
+  if (!cls) return;
+  studentsModalClassId = classId;
+  renderStudentsModal();
+  document.getElementById('studentsModal')?.classList.remove('hidden');
+}
+
+function closeStudentsModal() {
+  studentsModalClassId = null;
+  document.getElementById('studentsModal')?.classList.add('hidden');
+  const input = document.getElementById('studentsManualInput');
+  if (input) input.value = '';
+}
+
+function renderStudentsModal() {
+  if (!studentsModalClassId) return;
+  const cls = state.classes.find(c => c.id === studentsModalClassId);
+  if (!cls) { closeStudentsModal(); return; }
+
+  document.getElementById('studentsModalTitle').textContent = cls.name;
+  document.getElementById('studentsModalCount').textContent = `عدد الطلاب: ${cls.students.length}`;
+
+  const list = document.getElementById('studentsModalList');
+  list.innerHTML = cls.students.length
+    ? cls.students.map((s, i) => `
+        <div class="flex items-center justify-between gap-2 bg-gray-50 hover:bg-gray-100 rounded-lg px-3 py-2 text-sm transition">
+          <span class="min-w-0 break-words"><span class="text-gray-400 ml-2">${i + 1}.</span>${escapeHtml(s.name)}</span>
+          <div class="flex gap-1 shrink-0">
+            <button data-action="edit-student" data-class="${cls.id}" data-id="${s.id}"
+                    class="text-indigo-400 hover:text-indigo-600 font-bold px-1" title="تعديل الاسم">✏️</button>
+            <button data-action="delete-student" data-class="${cls.id}" data-id="${s.id}"
+                    class="text-red-400 hover:text-red-600 font-bold px-1">✕</button>
+          </div>
+        </div>`).join('')
+    : '<p class="text-sm text-gray-400 text-center py-3">لا يوجد طلاب بعد — استخدم زر استيراد إكسل أو أضف يدوياً</p>';
+}
+
+function addStudentManually() {
+  if (!studentsModalClassId) return;
+  const cls = state.classes.find(c => c.id === studentsModalClassId);
+  const input = document.getElementById('studentsManualInput');
+  if (!cls || !input) return;
+  const name = input.value.trim();
+  if (!name) return;
+  if (cls.students.some(s => s.name === name)) return showAppAlert('هذا الاسم موجود مسبقاً');
+
+  cls.students.push({ id: uid(), name });
+  input.value = '';
+  renderClasses();
+  renderStudentsModal();
+  input.focus();
+  saveClassToCloud(cls);
+}
+
+document.getElementById('studentsOverlay')?.addEventListener('click', closeStudentsModal);
+document.getElementById('closeStudentsBtn')?.addEventListener('click', closeStudentsModal);
+document.getElementById('studentsAddBtn')?.addEventListener('click', addStudentManually);
+document.getElementById('studentsManualInput')?.addEventListener('keydown', e => {
+  if (e.key === 'Enter') addStudentManually();
+});
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (!studentsModalClassId) return;
+  const appModal = document.getElementById('appModal');
+  if (appModal && !appModal.classList.contains('hidden')) return; // نافذة التنبيه تتولى Esc
+  closeStudentsModal();
+});
+
 /* --- إنشاء صف --- */
 document.getElementById('addClassBtn').addEventListener('click', async () => {
   const input = document.getElementById('classNameInput');
   const name = input.value.trim();
-  if (!name) return alert('الرجاء إدخال اسم الصف');
+  if (!name) return showAppAlert('الرجاء إدخال اسم الصف');
 
   const newClass = { id: uid(), name, students: [] };
   state.classes.push(newClass);
@@ -1351,7 +1603,7 @@ function importExcel(classId, file) {
       const rows = XLSX.utils.sheet_to_json(ws, { header: 1, blankrows: false, defval: '' });
 
       const names = extractNames(rows);
-      if (!names.length) return alert('لم يتم العثور على أسماء في الملف');
+      if (!names.length) return await showAppAlert('لم يتم العثور على أسماء في الملف');
 
       let added = 0;
       names.forEach(n => {
@@ -1362,14 +1614,13 @@ function importExcel(classId, file) {
       renderClasses();
       await saveClassToCloud(cls); // حفظ في السحابة
 
-      // فتح قائمة الطلاب تلقائياً
-      const panel = document.getElementById('students-' + classId);
-      if (panel) panel.classList.remove('hidden');
+      // فتح قائمة الطلاب تلقائياً بعد الاستيراد
+      openStudentsModal(classId);
 
-      alert(`تم استيراد ${added} طالباً بنجاح ✅` + (added < names.length ? `\n(تم تجاهل ${names.length - added} اسم مكرر)` : ''));
+      await showAppAlert(`تم استيراد ${added} طالباً بنجاح ✅` + (added < names.length ? `\n(تم تجاهل ${names.length - added} اسم مكرر)` : ''));
     } catch (err) {
       console.error(err);
-      alert('تعذّر قراءة الملف. تأكد أنه ملف Excel صالح.');
+      await showAppAlert('تعذّر قراءة الملف. تأكد أنه ملف Excel صالح.');
     }
   };
   reader.readAsArrayBuffer(file);
@@ -1401,12 +1652,83 @@ function extractNames(rows) {
   return names;
 }
 
+/* --- أدوات صف الغياب: لون الصف/الشارة/الجرد وكشف التغييرات --- */
+function jardKey() {
+  const classId = document.getElementById('attClassSelect').value;
+  const date = document.getElementById('attDate').value || todayISO();
+  return `${classId}|${date}`;
+}
+
+function refreshRowVisual(row) {
+  const jard   = row.querySelector('input[data-kind="jard"]');
+  const absent = row.querySelector('input[data-kind="absent"]');
+  const leave  = row.querySelector('input[data-kind="leave"]');
+  row.classList.remove('border-gray-200', 'border-red-400', 'border-amber-400', 'border-green-400', 'bg-red-50', 'bg-amber-50', 'bg-green-50');
+  if (jard?.checked) row.classList.add('border-green-400', 'bg-green-50');        // الجرد يتفوق
+  else if (leave?.checked) row.classList.add('border-amber-400', 'bg-amber-50');
+  else if (absent?.checked) row.classList.add('border-red-400', 'bg-red-50');
+  else row.classList.add('border-gray-200');
+}
+
+function updateRowBadge(row) {
+  const badge = row.querySelector('.absent-badge');
+  if (!badge) return;
+  const absent = row.querySelector('input[data-kind="absent"]');
+  const leave  = row.querySelector('input[data-kind="leave"]');
+  if (absent?.checked) {
+    badge.textContent = 'غائب';
+    badge.className = 'absent-badge text-xs font-extrabold text-red-600 bg-red-50 px-2.5 py-1 rounded-full';
+    badge.classList.remove('hidden');
+  } else if (leave?.checked) {
+    badge.textContent = 'مجاز';
+    badge.className = 'absent-badge text-xs font-extrabold text-amber-700 bg-amber-100 px-2.5 py-1 rounded-full';
+    badge.classList.remove('hidden');
+  } else {
+    badge.classList.add('hidden');
+  }
+}
+
+function currentCheckedNames(kind) {
+  return new Set(
+    [...document.querySelectorAll(`#attStudentsBox input[data-kind="${kind}"]:checked`)]
+      .map(cb => cb.dataset.name)
+  );
+}
+
+// غير محفوظ = اختلاف التحديد عن الخط الأساس، أو عدم وجود سجل محفوظ لهذا الصف/التاريخ (يجب الحفظ حتى لو صفر تحديد)
+function isAttendanceDirty() {
+  const classId = document.getElementById('attClassSelect').value;
+  const date = document.getElementById('attDate').value || todayISO();
+  const cls = state.classes.find(c => c.id === classId);
+  if (!cls || !cls.students.length) return false;
+  const existing = findLogForClassDate(cls.id, cls.name, date);
+  if (!existing) return true;
+  const abs = currentCheckedNames('absent');
+  const lea = currentCheckedNames('leave');
+  if (abs.size !== attBaseline.absent.size || lea.size !== attBaseline.leave.size) return true;
+  for (const n of abs) if (!attBaseline.absent.has(n)) return true;
+  for (const n of lea) if (!attBaseline.leave.has(n)) return true;
+  return false;
+}
+
 /* --- الأحداث (تفويض) --- */
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.matches('input[type=file][data-action="import"]')) {
     if (t.files && t.files[0]) importExcel(t.dataset.id, t.files[0]);
     t.value = '';
+    return;
+  }
+
+  if (t.matches('input[type=checkbox][data-kind="jard"]')) {
+    const row = t.closest('.absent-item');
+    if (!row) return;
+    const key = jardKey();
+    if (!jardState.has(key)) jardState.set(key, new Set());
+    const set = jardState.get(key);
+    if (t.checked) set.add(t.dataset.jard);
+    else set.delete(t.dataset.jard);
+    refreshRowVisual(row);
     return;
   }
 
@@ -1422,26 +1744,13 @@ document.addEventListener('change', e => {
           other.dispatchEvent(new Event('change', { bubbles: true }));
         }
       });
-
-      row.classList.remove('border-gray-200', 'border-red-400', 'border-amber-400', 'bg-red-50', 'bg-amber-50');
-      if (t.dataset.kind === 'leave') {
-        row.classList.add('border-amber-400', 'bg-amber-50');
-        badge.textContent = 'مجاز';
-        badge.className = 'absent-badge mr-auto text-xs font-extrabold text-amber-700 bg-amber-100 px-2.5 py-1 rounded-full';
-      } else {
-        row.classList.add('border-red-400', 'bg-red-50');
-        badge.textContent = 'غائب';
-        badge.className = 'absent-badge mr-auto text-xs font-extrabold text-red-600 bg-red-50 px-2.5 py-1 rounded-full';
-      }
-      badge.classList.remove('hidden');
+      updateRowBadge(row);
     } else {
       const anyChecked = [...row.querySelectorAll('input[type=checkbox][data-name]')].some(cb => cb.checked);
-      if (!anyChecked) {
-        row.classList.remove('border-red-400', 'border-amber-400', 'bg-red-50', 'bg-amber-50');
-        row.classList.add('border-gray-200');
-        badge.classList.add('hidden');
-      }
+      if (!anyChecked) badge.classList.add('hidden');
+      else updateRowBadge(row);
     }
+    refreshRowVisual(row);
     return;
   }
 });
@@ -1470,16 +1779,17 @@ document.addEventListener('click', async e => {
   if (action === 'delete-class') {
     const cls = state.classes.find(c => c.id === btn.dataset.id);
     if (!cls) return;
-    if (!confirm(`هل تريد حذف بطاقة "${cls.name}" وجميع طلابها؟`)) return;
+    if (!(await showAppConfirm(`هل تريد حذف بطاقة "${cls.name}" وجميع طلابها؟`, { danger: true }))) return;
 
     state.classes = state.classes.filter(c => c.id !== cls.id);
+    if (studentsModalClassId === cls.id) closeStudentsModal();
     renderClasses();
     await deleteClassFromCloud(cls.id); // حذف من السحابة
   }
 
-  if (action === 'toggle-students') {
-    const panel = document.getElementById('students-' + btn.dataset.id);
-    if (panel) panel.classList.toggle('hidden');
+  if (action === 'open-students') {
+    openStudentsModal(btn.dataset.id);
+    return;
   }
 
   if (action === 'delete-student') {
@@ -1487,23 +1797,8 @@ document.addEventListener('click', async e => {
     if (!cls) return;
     cls.students = cls.students.filter(s => s.id !== btn.dataset.id);
     renderClasses();
+    renderStudentsModal(); // النافذة تبقى مفتوحة مع تحديث القائمة والعدّاد
     await saveClassToCloud(cls); // تحديث السحابة
-    const panel = document.getElementById('students-' + cls.id);
-    if (panel) panel.classList.remove('hidden');
-  }
-
-  if (action === 'add-student') {
-    const cls = state.classes.find(c => c.id === btn.dataset.id);
-    const input = document.querySelector(`input[data-manual="${btn.dataset.id}"]`);
-    if (!cls || !input) return;
-    const name = input.value.trim();
-    if (!name) return;
-    if (cls.students.some(s => s.name === name)) return alert('هذا الاسم موجود مسبقاً');
-
-    cls.students.push({ id: uid(), name });
-    renderClasses();
-    await saveClassToCloud(cls); // تحديث السحابة
-    document.getElementById('students-' + cls.id)?.classList.remove('hidden');
   }
 
   if (action === 'add-name') {
@@ -1523,7 +1818,7 @@ document.addEventListener('click', async e => {
     const name = roster?.[Number(btn.dataset.index)];
     if (!log || name === undefined) return;
     if (log.absentees.includes(name) || getLogLeaves(log).includes(name)) {
-      return alert('الاسم موجود بالفعل');
+      return showAppAlert('الاسم موجود بالفعل');
     }
 
     log.noAbsence = false;
@@ -1558,7 +1853,7 @@ document.addEventListener('click', async e => {
   if (action === 'export-log') {
     const log = state.logs.find(l => l.id === btn.dataset.id);
     if (!log) return;
-    if (!isExportableLog(log)) return alert('لا يوجد غائبون أو إجازات في هذا السجل');
+    if (!isExportableLog(log)) return showAppAlert('لا يوجد غائبون أو إجازات في هذا السجل');
     exportLogsPDF(state.logs.filter(l => l.date === log.date));
   }
 
@@ -1567,7 +1862,7 @@ document.addEventListener('click', async e => {
   }
 
   if (action === 'delete-log') {
-    if (!confirm('هل تريد حذف هذا السجل؟')) return;
+    if (!(await showAppConfirm('هل تريد حذف هذا السجل؟', { danger: true }))) return;
     state.logs = state.logs.filter(l => l.id !== btn.dataset.id);
     saveLogs(); // حفظ محلي
     renderLogs();
@@ -1590,12 +1885,14 @@ function renderAttendanceStudents() {
   const box     = document.getElementById('attStudentsBox');
   const empty   = document.getElementById('attEmpty');
   const actions = document.getElementById('attActions');
+  const date    = document.getElementById('attDate').value || todayISO();
 
   if (!classId) {
     box.innerHTML = '';
     actions.classList.add('hidden');
     empty.textContent = 'اختر صفاً لعرض قائمة الطلاب';
     empty.classList.remove('hidden');
+    attBaseline = { classId: '', date: '', absent: new Set(), leave: new Set() };
     return;
   }
 
@@ -1605,14 +1902,16 @@ function renderAttendanceStudents() {
     actions.classList.add('hidden');
     empty.textContent = 'لا يوجد طلاب في هذا الصف — أضفهم من صفحة الصفوف.';
     empty.classList.remove('hidden');
+    attBaseline = { classId, date, absent: new Set(), leave: new Set() };
     return;
   }
 
   empty.classList.add('hidden');
   actions.classList.remove('hidden');
 
+  // ترتيب الصفوف = ترتيب cls.students (نفس ترتيب ملف الإكسل، بدون فرز)
   box.innerHTML = cls.students.map(s => `
-    <div class="absent-item flex items-center gap-3 p-3 rounded-xl border-2 border-gray-200 cursor-pointer transition hover:border-indigo-300 select-none">
+    <div class="absent-item w-full flex items-center gap-3 p-3 rounded-xl border-2 border-gray-200 transition select-none" data-sid="${escapeHtml(s.id)}">
       <span class="font-semibold text-gray-800">${escapeHtml(s.name)}</span>
       <label class="flex items-center gap-1 text-xs font-bold text-red-600 cursor-pointer">
         <input type="checkbox" class="w-4 h-4 accent-red-600 cursor-pointer" data-kind="absent" data-name="${escapeHtml(s.name)}"> غائب
@@ -1620,36 +1919,136 @@ function renderAttendanceStudents() {
       <label class="flex items-center gap-1 text-xs font-bold text-amber-700 cursor-pointer">
         <input type="checkbox" class="w-4 h-4 accent-amber-500 cursor-pointer" data-kind="leave" data-name="${escapeHtml(s.name)}"> إجازة
       </label>
-      <span class="absent-badge mr-auto text-xs font-extrabold text-red-600 bg-red-50 px-2.5 py-1 rounded-full hidden">غائب</span>
+      <span class="absent-badge text-xs font-extrabold text-red-600 bg-red-50 px-2.5 py-1 rounded-full hidden">غائب</span>
+      <label class="ms-auto flex items-center gap-1 text-xs font-bold text-green-700 cursor-pointer">
+        <input type="checkbox" class="w-4 h-4 accent-green-600 cursor-pointer" data-kind="jard" data-jard="${escapeHtml(s.id)}"> جرد
+      </label>
     </div>`).join('');
+
+  // استرجاع علامات الجرد (جلسة فقط)
+  const jard = jardState.get(`${classId}|${date}`) || new Set();
+  box.querySelectorAll('input[data-kind="jard"]').forEach(cb => {
+    cb.checked = jard.has(cb.dataset.jard);
+  });
+
+  // تحميل السجل المحفوظ لهذا الصف والتاريخ: الغائب أولاً، ثم الإجازة لما ليس غائباً
+  const existing = findLogForClassDate(cls.id, cls.name, date);
+  const absentNames = new Set((existing?.absentees || []).map(n => String(n)));
+  const leaveNames = new Set(getLogLeaves(existing));
+  box.querySelectorAll('input[data-kind="absent"]').forEach(cb => {
+    cb.checked = absentNames.has(cb.dataset.name);
+  });
+  box.querySelectorAll('input[data-kind="leave"]').forEach(cb => {
+    cb.checked = !absentNames.has(cb.dataset.name) && leaveNames.has(cb.dataset.name);
+  });
+
+  box.querySelectorAll('.absent-item').forEach(row => {
+    updateRowBadge(row);
+    refreshRowVisual(row);
+  });
+
+  attBaseline = {
+    classId,
+    date,
+    absent: currentCheckedNames('absent'),
+    leave: currentCheckedNames('leave')
+  };
 }
 
-document.getElementById('attClassSelect').addEventListener('change', renderAttendanceStudents);
+/* حارس الانتقال: تنبيه حفظ غير المحفوظ قبل تغيير الصف أو التاريخ */
+async function guardAttendanceChange() {
+  const sel = document.getElementById('attClassSelect');
+  const dateInput = document.getElementById('attDate');
+  const nextClassId = sel.value;
+  const nextDate = dateInput.value || todayISO();
+
+  if (nextClassId === attBaseline.classId && nextDate === attBaseline.date) return;
+
+  if (attSwitchBusy) { // تغيير آخر أثناء عرض نافذة الحارس: تراجع للحالة الأساسية
+    sel.value = attBaseline.classId;
+    dateInput.value = attBaseline.date;
+    return;
+  }
+
+  // ارجع للحالة الأساسية أولاً لقياس التغيير في سياق الصف/التاريخ الحاليين
+  sel.value = attBaseline.classId;
+  dateInput.value = attBaseline.date;
+
+  if (!isAttendanceDirty()) {
+    sel.value = nextClassId;
+    dateInput.value = nextDate;
+    renderAttendanceStudents();
+    return;
+  }
+
+  attSwitchBusy = true;
+  try {
+    const ok = await showAppConfirm(
+      'لديك تغييرات غير محفوظة في سجل الغياب. يجب الحفظ قبل الانتقال إلى صف آخر.',
+      { confirmText: 'حفظ والانتقال', cancelText: 'البقاء', danger: false }
+    );
+    if (!ok) return; // البقاء: التحديدات كما هي
+    const saved = await saveAttendanceRaw(attBaseline.classId, attBaseline.date);
+    if (!saved) return; // حُجب (مثل حماية سجل موجود بأسماء حقيقية)
+    sel.value = nextClassId;
+    dateInput.value = nextDate;
+    renderAttendanceStudents();
+  } finally {
+    attSwitchBusy = false;
+  }
+}
+
+document.getElementById('attClassSelect').addEventListener('change', guardAttendanceChange);
+document.getElementById('attDate').addEventListener('change', guardAttendanceChange);
 
 document.getElementById('clearAttBtn').addEventListener('click', () => {
-  document.querySelectorAll('#attStudentsBox input[type=checkbox]').forEach(cb => {
+  document.querySelectorAll('#attStudentsBox input[data-kind="absent"], #attStudentsBox input[data-kind="leave"]').forEach(cb => {
     cb.checked = false;
     cb.dispatchEvent(new Event('change', { bubbles: true }));
   });
 });
 
-document.getElementById('saveAttBtn').addEventListener('click', () => {
-  const classId = document.getElementById('attClassSelect').value;
-  if (!classId) return alert('اختر الصف أولاً');
-
+// حفظ سجل الغياب لصف/تاريخ محددين دون تنقّل. ترجع true عند نجاح الحفظ.
+async function saveAttendanceRaw(classId, date) {
   const cls = state.classes.find(c => c.id === classId);
-  const date = document.getElementById('attDate').value || todayISO();
+  if (!cls) return false;
 
-  const absentChecked = [...document.querySelectorAll('#attStudentsBox input[type=checkbox][data-kind="absent"]:checked')];
-  const leaveChecked = [...document.querySelectorAll('#attStudentsBox input[type=checkbox][data-kind="leave"]:checked')];
-  if (!absentChecked.length && !leaveChecked.length) {
-    return alert('لم تحدد أي طالب غائب أو إجازة');
-  }
-
-  const absentNames = dedupeNames(absentChecked.map(cb => cb.dataset.name));
-  const leaveNames = dedupeNames(leaveChecked.map(cb => cb.dataset.name));
+  const absentNames = dedupeNames(
+    [...document.querySelectorAll('#attStudentsBox input[data-kind="absent"]:checked')].map(cb => cb.dataset.name)
+  );
+  const leaveNames = dedupeNames(
+    [...document.querySelectorAll('#attStudentsBox input[data-kind="leave"]:checked')].map(cb => cb.dataset.name)
+  );
   const roster = cls.students.map(s => String(s.name ?? ''));
   const existing = findLogForClassDate(cls.id, cls.name, date);
+  const zero = !absentNames.length && !leaveNames.length;
+
+  if (zero) {
+    // صفر تحديد = لا يوجد غياب، ما لم يكن هناك سجل حقيقي يُحمى
+    if (existing && hasLogEntries(existing)) {
+      await showAppAlert('يوجد سجل غياب لهذا الصف والتاريخ مسبقاً');
+      return false;
+    }
+    if (existing) {
+      existing.noAbsence = true;
+      existing.className = cls.name;
+      existing.studentsSnapshot = roster;
+    } else {
+      state.logs.unshift({
+        id: uid(),
+        classId,
+        className: cls.name,
+        date,
+        createdAt: new Date().toISOString(),
+        absentees: [],
+        leaves: [],
+        studentsSnapshot: roster,
+        noAbsence: true
+      });
+    }
+    saveLogs();
+    return true;
+  }
 
   if (existing) {
     const baseAbs = (existing.absentees || []).filter(n => !leaveNames.includes(n));
@@ -1659,10 +2058,8 @@ document.getElementById('saveAttBtn').addEventListener('click', () => {
     existing.noAbsence = false;
     existing.className = cls.name;
     existing.studentsSnapshot = roster;
-    saveLogs(); // حفظ محلي فقط
-    renderAttendanceStudents(); // تصفير التحديد
-    showView('logs');
-    return;
+    saveLogs();
+    return true;
   }
 
   state.logs.unshift({
@@ -1676,10 +2073,18 @@ document.getElementById('saveAttBtn').addEventListener('click', () => {
     studentsSnapshot: roster,
     noAbsence: false
   });
+  saveLogs();
+  return true;
+}
 
-  saveLogs(); // حفظ محلي فقط
-  renderAttendanceStudents(); // تصفير التحديد
-  showView('logs');
+document.getElementById('saveAttBtn').addEventListener('click', async () => {
+  const classId = document.getElementById('attClassSelect').value;
+  if (!classId) return showAppAlert('اختر الصف أولاً');
+  const date = document.getElementById('attDate').value || todayISO();
+
+  const ok = await saveAttendanceRaw(classId, date);
+  if (!ok) return;
+  renderAttendanceStudents(); // يبقى في صفحة الغياب مع الحالة المحفوظة والخط الأساس محدّثاً
 });
 
 /* ============================================================
@@ -1773,111 +2178,51 @@ function hidePdfToast() {
   document.getElementById('pdfExportToast')?.classList.add('hidden');
 }
 
-function openNoAbsenceModal() {
-  if (!state.classes.length) return alert('لا توجد صفوف');
-  const sel = document.getElementById('noAbsenceClassSelect');
-  sel.innerHTML = state.classes.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('');
-  document.getElementById('noAbsenceDate').value = todayISO();
-  document.getElementById('noAbsenceModal').classList.remove('hidden');
-}
-
-function closeNoAbsenceModal() {
-  document.getElementById('noAbsenceModal')?.classList.add('hidden');
-}
-
-function saveNoAbsence() {
-  const classId = document.getElementById('noAbsenceClassSelect').value;
-  const date = document.getElementById('noAbsenceDate').value;
-  if (!classId) return alert('اختر الصف أولاً');
-  if (!date) return alert('اختر التاريخ أولاً');
-
-  const cls = state.classes.find(c => c.id === classId);
-  if (!cls) return;
-
-  const existing = findLogForClassDate(cls.id, cls.name, date);
-  const roster = cls.students.map(s => String(s.name ?? ''));
-
-  if (existing) {
-    if (isNoAbsenceLog(existing)) return alert('لا يوجد غياب مسجل بالفعل لهذا الصف والتاريخ');
-    if (hasLogEntries(existing)) return alert('يوجد سجل غياب لهذا الصف والتاريخ');
-    existing.noAbsence = true;
-    existing.className = cls.name;
-    existing.studentsSnapshot = roster;
-  } else {
-    state.logs.unshift({
-      id: uid(),
-      classId: cls.id,
-      className: cls.name,
-      date,
-      createdAt: new Date().toISOString(),
-      absentees: [],
-      leaves: [],
-      studentsSnapshot: roster,
-      noAbsence: true
-    });
-  }
-
-  saveLogs();
-  renderLogs();
-  closeNoAbsenceModal();
-}
-
-function setupNoAbsenceUI() {
+/* زر حذف كل السجلات (بدء يوم جديد) */
+function setupClearLogsUI() {
   const header = document.querySelector('#view-logs .flex.items-center.justify-between');
-  if (!header || document.getElementById('noAbsenceBtn')) return;
+  if (!header || document.getElementById('clearAllLogsBtn')) return;
 
   const btn = document.createElement('button');
-  btn.id = 'noAbsenceBtn';
+  btn.id = 'clearAllLogsBtn';
   btn.type = 'button';
-  btn.className = 'bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-5 py-2.5 rounded-xl transition';
-  btn.textContent = '✅ لا يوجد غياب';
+  btn.className = 'bg-gray-800 hover:bg-gray-900 text-white font-bold px-5 py-2.5 rounded-xl transition';
+  btn.textContent = '🗑️ حذف كل السجلات';
+  btn.addEventListener('click', async () => {
+    const ok = await showAppConfirm(
+      'هل تريد حذف كل السجلات والبدء بيوم جديد؟ لن يمكن التراجع عن هذا الإجراء.',
+      { danger: true, confirmText: 'حذف الكل' }
+    );
+    if (!ok) return;
+    state.logs = [];
+    saveLogs();
+    renderLogs();
+    refreshAttendanceIfActive();
+  });
   header.insertBefore(btn, document.getElementById('exportAllBtn'));
-
-  const modal = document.createElement('div');
-  modal.id = 'noAbsenceModal';
-  modal.className = 'hidden fixed inset-0 z-[130]';
-  modal.innerHTML = `
-    <div id="noAbsenceOverlay" class="absolute inset-0 bg-black/50"></div>
-    <div class="relative min-h-full flex items-center justify-center p-4">
-      <div class="w-full max-w-md bg-white rounded-2xl shadow-xl border border-gray-200 p-6">
-        <div class="flex items-center justify-between mb-5">
-          <h2 class="text-xl font-extrabold text-gray-800">تسجيل لا يوجد غياب</h2>
-          <button id="closeNoAbsenceBtn" type="button" class="w-9 h-9 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-600 font-bold">✕</button>
-        </div>
-        <div class="space-y-4">
-          <div>
-            <label for="noAbsenceClassSelect" class="block text-sm font-bold text-gray-700 mb-2">الصف والشعبة</label>
-            <select id="noAbsenceClassSelect" class="w-full border-2 border-gray-200 rounded-xl px-4 py-3 outline-none focus:border-emerald-500 transition"></select>
-          </div>
-          <div>
-            <label for="noAbsenceDate" class="block text-sm font-bold text-gray-700 mb-2">التاريخ</label>
-            <input id="noAbsenceDate" type="date" class="w-full border-2 border-gray-200 rounded-xl px-4 py-3 outline-none focus:border-emerald-500 transition">
-          </div>
-        </div>
-        <div class="flex gap-2 justify-end mt-5">
-          <button id="cancelNoAbsenceBtn" type="button" class="bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold px-4 py-2.5 rounded-xl transition">إلغاء</button>
-          <button id="saveNoAbsenceBtn" type="button" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-5 py-2.5 rounded-xl transition">حفظ</button>
-        </div>
-      </div>
-    </div>`;
-  document.body.appendChild(modal);
-
-  btn.addEventListener('click', openNoAbsenceModal);
-  document.getElementById('noAbsenceOverlay').addEventListener('click', closeNoAbsenceModal);
-  document.getElementById('closeNoAbsenceBtn').addEventListener('click', closeNoAbsenceModal);
-  document.getElementById('cancelNoAbsenceBtn').addEventListener('click', closeNoAbsenceModal);
-  document.getElementById('saveNoAbsenceBtn').addEventListener('click', saveNoAbsence);
 }
 
 async function exportLogsPDF(logs) {
   if (pdfExportBusy) return;
   pdfExportBusy = true;
   showPdfToast();
+  // إخفاء التوست قبل أي نافذة تنبيه حتى لا تظهر خلفها
+  async function alertAndStop(message) {
+    hidePdfToast();
+    pdfExportBusy = false;
+    await showAppAlert(message);
+  }
   try {
-    if (!logs || !logs.length) return alert('لا يوجد سجل للتصدير');
+    if (!logs || !logs.length) {
+      await alertAndStop('لا يوجد سجل للتصدير');
+      return;
+    }
 
   logs = mergeLogsForExport(logs);
-  if (!logs.length) return alert('لا يوجد سجل للتصدير');
+  if (!logs.length) {
+    await alertAndStop('لا يوجد سجل للتصدير');
+    return;
+  }
 
   const groups = new Map();
   logs.forEach((log) => {
@@ -1889,7 +2234,10 @@ async function exportLogsPDF(logs) {
   });
 
   const dates = [...groups.keys()].sort();
-  if (!dates.length) return alert('لا يوجد سجل للتصدير');
+  if (!dates.length) {
+    await alertAndStop('لا يوجد سجل للتصدير');
+    return;
+  }
 
     if (document.fonts?.ready) await document.fonts.ready;
 
@@ -1934,7 +2282,10 @@ async function exportLogsPDF(logs) {
       }
     }
 
-    if (pageIndex === 0) return alert('لا يوجد سجل للتصدير');
+    if (pageIndex === 0) {
+      await alertAndStop('لا يوجد سجل للتصدير');
+      return;
+    }
 
     const fileName = dates.length === 1
       ? `سجل-الغيابات-الدوار-${dates[0]}.pdf`
@@ -1943,14 +2294,14 @@ async function exportLogsPDF(logs) {
     if (isNativeApp()) {
       const saved = await savePdfNatively(pdf, fileName);
       if (!saved?.shared) {
-        alert(`تم حفظ الملف:\n${saved?.uri || fileName}`);
+        await alertAndStop(`تم حفظ الملف:\n${saved?.uri || fileName}`);
       }
     } else {
       pdf.save(fileName);
     }
   } catch (err) {
     console.error(err);
-    alert('حدث خطأ أثناء إنشاء ملف PDF');
+    await alertAndStop('حدث خطأ أثناء إنشاء ملف PDF');
   } finally {
     pdfExportBusy = false;
     hidePdfToast();
@@ -1968,6 +2319,7 @@ async function startApp() {
     document.getElementById('attDate').value = todayISO();
     await loadData(); // تحميل السجلات المحلية وبيانات Firestore
     repairAndMergeLogs(); // توحيد السجلات قبل أي عرض
+    pruneOldLogs(); // حذف السجلات المنتهية فور التحميل
 
     const loading = document.getElementById('loading-screen');
     const appContent = document.getElementById('app-content');
@@ -1992,7 +2344,7 @@ async function startApp() {
     });
 
     setupSettingsUI();
-    setupNoAbsenceUI();
+    setupClearLogsUI();
     ensurePdfExportToast();
     if (isNativeApp()) {
       document.documentElement.classList.add('native-app');
@@ -2001,7 +2353,8 @@ async function startApp() {
     showView('classes');
     setupNativeBackButton();
   } catch (e) {
-    showStartupError(e);
+    if (isOffline()) showOfflineScreen();
+    else showStartupError(e);
   } finally {
     document.querySelector('#loading-screen .spinner')?.remove();
   }
@@ -2031,8 +2384,21 @@ async function bootstrap() {
     await startApp();
   } catch (error) {
     console.error("[diag] bootstrap failed", error);
-    showStartupError(error);
+    if (isOffline()) showOfflineScreen();
+    else showStartupError(error);
   }
 }
 
 bootstrap();
+
+/* مراقبة الاتصال: انقطاع مؤقت يعرض شاشة عدم الاتصال، وعودته تعيد تحميل التطبيق */
+window.addEventListener('offline', () => {
+  if (appStarted) showOfflineScreen();
+});
+window.addEventListener('online', () => {
+  location.reload();
+});
+
+/* حذف السجلات القديمة دورياً أثناء عمل التطبيق (دقيقة واحدة) */
+// ponytail: فحص كل 60 ثانية، الدقة = دقيقة واحدة؛ لو الدقة حرجة استخدم فحص عند كل فتح شاشة السجل
+setInterval(pruneOldLogs, 60000);

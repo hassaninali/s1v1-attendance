@@ -5,6 +5,7 @@
   "server": {
     "url": "https://s1v1-attendance.vercel.app",
     "cleartext": false,
-    "androidScheme": "https"
+    "androidScheme": "https",
+    "errorPath": "index.html"
   }
 }
