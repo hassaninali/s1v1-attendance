@@ -4,7 +4,29 @@
 const CACHE_NAME = 's1v1-shell-v1';
 const NAV_TIMEOUT_MS = 4000;
 
-self.addEventListener('install', () => {
+function extractShellAssets(html) {
+  // الأصول المُهيّشة الاسم (JS/CSS) تُستخرج من الشل ويُخزَّن معه ليعمل الموقع offline من أول زيارة تالية
+  return [...new Set([...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(m => m[1]))];
+}
+
+self.addEventListener('install', event => {
+  event.waitUntil((async () => {
+    try {
+      const cache = await caches.open(CACHE_NAME);
+      const response = await fetch('/');
+      if (response && response.ok) {
+        await cache.put('/', response.clone());
+        const assets = extractShellAssets(await response.text());
+        await Promise.all(assets.map(url =>
+          fetch(url)
+            .then(r => (r && r.ok ? cache.put(url, r) : null))
+            .catch(() => {})
+        ));
+      }
+    } catch (err) {
+      // فشل التخزين الأولي غير قاتل: التخزين يحدث أثناء التصفح
+    }
+  })());
   self.skipWaiting();
 });
 
@@ -34,8 +56,10 @@ self.addEventListener('fetch', event => {
         const timer = new Promise((_, reject) =>
           setTimeout(() => reject(new Error('nav-timeout')), NAV_TIMEOUT_MS));
         const response = await Promise.race([fetch(request), timer]);
-        const cache = await caches.open(CACHE_NAME);
-        cache.put('/', response.clone()).catch(() => {});
+        if (response && response.ok) {
+          const cache = await caches.open(CACHE_NAME);
+          cache.put('/', response.clone()).catch(() => {});
+        }
         return response;
       } catch (err) {
         // بدون إنترنت: الشل المحفوظ يشغّل التطبيق الذي يعرض شاشة عدم الاتصال المخصصة
