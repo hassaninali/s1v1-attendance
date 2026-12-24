@@ -2382,6 +2382,10 @@ async function startApp() {
       document.documentElement.classList.add('native-app');
       setupNativeBottomNav();
     }
+    if (isOffline()) { // انقطع الاتصال أثناء بدء التشغيل: شاشة عدم الاتصال بدل عرض بيانات فارغة
+      showOfflineScreen();
+      return;
+    }
     showView('classes');
     setupNativeBackButton();
   } catch (e) {
@@ -2393,6 +2397,10 @@ async function startApp() {
 }
 
 async function bootstrap() {
+  if (isOffline()) { // فتح الموقع/التطبيق بدون إنترنت: شاشة عدم الاتصال المخصصة مباشرة قبل أي اتصال
+    showOfflineScreen();
+    return;
+  }
   try {
     console.log("[diag] auth ready start");
     await auth.authStateReady();
