@@ -104,7 +104,7 @@ function showAppAlert(message, options = {}) {
     };
 
     card.innerHTML = `
-      <div class="text-4xl mb-3">⚠️</div>
+      <div class="text-4xl mb-3">${options.icon || '⚠️'}</div>
       <p class="app-modal-message text-gray-700 font-bold whitespace-pre-line leading-relaxed"></p>
       <div class="flex justify-center gap-2 mt-5">
         <button id="appModalOk" type="button"
@@ -756,6 +756,16 @@ function sameNames(a, b) {
   const x = Array.isArray(a) ? a : [];
   const y = Array.isArray(b) ? b : [];
   return x.length === y.length && x.every((v, i) => String(v ?? '') === String(y[i] ?? ''));
+}
+
+// مقارنة مجموعات أسماء (ترتيب غير مهم، تجاهل التكرار والفراغات) — تستخدم لفحص "غير محفوظ مسبقاً بنفس البيانات"
+function sameSets(a, b) {
+  const norm = arr => new Set(dedupeNames(arr));
+  const x = norm(a);
+  const y = norm(b);
+  if (x.size !== y.size) return false;
+  for (const n of x) if (!y.has(n)) return false;
+  return true;
 }
 
 function compareLogsByCreatedAt(a, b) {
@@ -1988,8 +1998,8 @@ async function guardAttendanceChange() {
       { confirmText: 'حفظ والانتقال', cancelText: 'البقاء', danger: false }
     );
     if (!ok) return; // البقاء: التحديدات كما هي
-    const saved = await saveAttendanceRaw(attBaseline.classId, attBaseline.date);
-    if (!saved) return; // حُجب (مثل حماية سجل موجود بأسماء حقيقية)
+    const res = await saveAttendanceRaw(attBaseline.classId, attBaseline.date);
+    if (res === 'blocked') return; // حُجب (مثل حماية سجل موجود بأسماء حقيقية) — حفظ صامت بدون نافذة نجاح
     sel.value = nextClassId;
     dateInput.value = nextDate;
     renderAttendanceStudents();
@@ -2008,10 +2018,11 @@ document.getElementById('clearAttBtn').addEventListener('click', () => {
   });
 });
 
-// حفظ سجل الغياب لصف/تاريخ محددين دون تنقّل. ترجع true عند نجاح الحفظ.
+// حفظ سجل الغياب لصف/تاريخ محددين دون تنقّل.
+// ترجع 'saved' عند حفظ جديد/محدّث، 'unchanged' عند تطابق التحديد مع السجل المحفوظ (بدون كتابة)، 'blocked' عند الحجب.
 async function saveAttendanceRaw(classId, date) {
   const cls = state.classes.find(c => c.id === classId);
-  if (!cls) return false;
+  if (!cls) return 'blocked';
 
   const absentNames = dedupeNames(
     [...document.querySelectorAll('#attStudentsBox input[data-kind="absent"]:checked')].map(cb => cb.dataset.name)
@@ -2023,11 +2034,19 @@ async function saveAttendanceRaw(classId, date) {
   const existing = findLogForClassDate(cls.id, cls.name, date);
   const zero = !absentNames.length && !leaveNames.length;
 
+  // غير محفوظ مسبقاً بنفس البيانات: التحديد مطابق تماماً للسجل المحفوظ (مجموعات الأسماء + حالة "لا يوجد غياب") — بدون أي كتابة
+  if (existing
+    && sameSets(absentNames, existing.absentees)
+    && sameSets(leaveNames, getLogLeaves(existing))
+    && (!zero || isNoAbsenceLog(existing))) {
+    return 'unchanged';
+  }
+
   if (zero) {
     // صفر تحديد = لا يوجد غياب، ما لم يكن هناك سجل حقيقي يُحمى
     if (existing && hasLogEntries(existing)) {
       await showAppAlert('يوجد سجل غياب لهذا الصف والتاريخ مسبقاً');
-      return false;
+      return 'blocked';
     }
     if (existing) {
       existing.noAbsence = true;
@@ -2047,7 +2066,7 @@ async function saveAttendanceRaw(classId, date) {
       });
     }
     saveLogs();
-    return true;
+    return 'saved';
   }
 
   if (existing) {
@@ -2059,7 +2078,7 @@ async function saveAttendanceRaw(classId, date) {
     existing.className = cls.name;
     existing.studentsSnapshot = roster;
     saveLogs();
-    return true;
+    return 'saved';
   }
 
   state.logs.unshift({
@@ -2074,7 +2093,7 @@ async function saveAttendanceRaw(classId, date) {
     noAbsence: false
   });
   saveLogs();
-  return true;
+  return 'saved';
 }
 
 document.getElementById('saveAttBtn').addEventListener('click', async () => {
@@ -2082,9 +2101,17 @@ document.getElementById('saveAttBtn').addEventListener('click', async () => {
   if (!classId) return showAppAlert('اختر الصف أولاً');
   const date = document.getElementById('attDate').value || todayISO();
 
-  const ok = await saveAttendanceRaw(classId, date);
-  if (!ok) return;
-  renderAttendanceStudents(); // يبقى في صفحة الغياب مع الحالة المحفوظة والخط الأساس محدّثاً
+  try {
+    const res = await saveAttendanceRaw(classId, date);
+    if (res === 'blocked') return; // التنبيه أُظهر داخل الدالة
+    renderAttendanceStudents(); // يبقى في صفحة الغياب مع الحالة المحفوظة والخط الأساس محدّثاً
+    await showAppAlert(
+      res === 'unchanged' ? 'السجل محفوظ مسبقاً بنفس البيانات' : 'تم حفظ السجل بنجاح',
+      { icon: res === 'unchanged' ? 'ℹ️' : '✅' }
+    );
+  } catch (err) {
+    await showAppAlert('حدث خطأ أثناء حفظ السجل');
+  }
 });
 
 /* ============================================================
